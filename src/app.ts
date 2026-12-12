@@ -20,6 +20,8 @@ import {
   Captions,
   ChevronDown,
   Trash2,
+  Mic,
+  ArrowRight,
 } from "lucide";
 const icons = () =>
   createIcons({
@@ -41,6 +43,8 @@ const icons = () =>
       Captions,
       ChevronDown,
       Trash2,
+      Mic,
+      ArrowRight,
     },
   });
 const $ = (id: string) => document.getElementById(id)!;
@@ -61,7 +65,12 @@ let project: Project,
   lines: Line[] = [],
   busy = false,
   selected = 0;
-let settings = { target: "30", ratio: "9:16", style: "Gold" };
+let settings = {
+  voice: "Original",
+  target: "30",
+  ratio: "9:16",
+  style: "Gold",
+};
 const timestamp = (n: number) =>
   Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
 function options(container: string) {
@@ -88,6 +97,10 @@ function options(container: string) {
     select.value = settings[key];
     label.querySelector("strong")!.textContent = choices[select.value];
     select.onchange = () => {
+      if (key === "voice") {
+        video.pause();
+        narration.pause();
+      }
       settings[key] = select.value;
       label.querySelector("strong")!.textContent = choices[select.value];
       if (container === "custom") {
@@ -114,6 +127,15 @@ function options(container: string) {
     Bold: "Bold white",
     Mint: "Mint green",
     Off: "No captions",
+  });
+  option("voice", "Voice type", "mic", {
+    Original: "Original audio",
+    Samantha: "Samantha · US",
+    Daniel: "Daniel · UK",
+    Karen: "Karen · AU",
+    Moira: "Moira · IE",
+    Aman: "Aman · IN",
+    Fred: "Fred · US",
   });
   icons();
 }
@@ -204,20 +226,31 @@ async function wait(id: string) {
     await new Promise((r) => setTimeout(r, 650));
   }
 }
-async function start(file?: File) {
+$("youtube").onsubmit = (e) => {
+  e.preventDefault();
+  const url = input("url").value.trim();
+  if (url) start(undefined, url);
+};
+async function start(file?: File, url?: string) {
   try {
     if (file && file.size > 4 * 1024 ** 3)
       throw new Error("Maximum file size is 4 GB.");
     message("Preparing video", "Keeping your video on this device.", true);
-    const { id } = await api(
-      "import?target=" +
-        settings.target +
-        (file
-          ? "&name=" + encodeURIComponent(file.name)
-          : "&demo=true&name=Short+video+tips"),
-      "POST",
-      file,
-    );
+    const { id } = url
+      ? await api(
+          "youtube",
+          "POST",
+          JSON.stringify({ url, target: settings.target }),
+        )
+      : await api(
+          "import?target=" +
+            settings.target +
+            (file
+              ? "&name=" + encodeURIComponent(file.name)
+              : "&demo=true&name=Short+video+tips"),
+          "POST",
+          file,
+        );
     await wait(id);
     busy = false;
     modal.close();
@@ -314,7 +347,7 @@ async function openProject(id: string) {
     const draft = JSON.parse(localStorage.getItem("draft:" + id) || "null");
     if (draft) {
       project.clips = draft.clips;
-      settings = draft.settings;
+      settings = { voice: "Original", ...draft.settings };
     }
     lines = draft?.lines ?? project.lines;
     $("filename").textContent = project.name;
@@ -425,6 +458,7 @@ $("add").onclick = () => {
   $("lines").children[visible().indexOf(c)]?.querySelector("input")?.focus();
 };
 function refresh() {
+  $("voiceNote").hidden = settings.voice === "Original";
   const [w, h] = settings.ratio.split(":").map(Number);
   const stage = $("stage");
   stage.style.aspectRatio = w + "/" + h;
@@ -510,25 +544,72 @@ $("focus").onchange = saveDraft;
 $("seek").oninput = () => {
   video.currentTime = input("seek").valueAsNumber;
 };
-$("play").onclick = video.onclick = () => {
-  if (video.paused) {
-    if (video.currentTime >= endAt() - 0.01) video.currentTime = startAt();
-    video.play().catch((e) => {
-      if (e.name !== "AbortError") fail(e);
-    });
-  } else video.pause();
+function editData() {
+  return {
+    start: startAt(),
+    end: endAt(),
+    focus: input("focus").valueAsNumber,
+    ratio: settings.ratio,
+    style: settings.style,
+    voice: settings.voice,
+    lines: visible(),
+  };
+}
+const narration = new Audio();
+let lastSpeech = "";
+video.addEventListener("pause", () => narration.pause());
+video.addEventListener("seeked", () => {
+  if (!narration.paused)
+    narration.currentTime = Math.max(0, video.currentTime - startAt());
+});
+$("play").onclick = video.onclick = async () => {
+  if (!video.paused) {
+    video.pause();
+    return;
+  }
+  if (video.currentTime >= endAt() - 0.01) video.currentTime = startAt();
+  video.muted = settings.voice !== "Original";
+  try {
+    if (video.muted) {
+      const payload = JSON.stringify(editData());
+      if (lastSpeech !== payload) {
+        message(
+          "Preparing voice preview",
+          settings.voice + " is reading your edited captions.",
+          true,
+        );
+        const response = await fetch("/api/narration", {
+          method: "POST",
+          headers: {
+            "X-ClipForge": "studio",
+            "Content-Type": "application/json",
+          },
+          body: payload,
+        });
+        if (!response.ok)
+          throw new Error(
+            (await response.json()).detail || "Voice preview failed.",
+          );
+        const audio = await response.blob();
+        if (narration.src) URL.revokeObjectURL(narration.src);
+        narration.src = URL.createObjectURL(audio);
+        lastSpeech = payload;
+        busy = false;
+        modal.close();
+      }
+      narration.currentTime = Math.max(0, video.currentTime - startAt());
+      await Promise.all([video.play(), narration.play()]);
+    } else await video.play();
+  } catch (e) {
+    video.pause();
+    narration.pause();
+    if (!(e instanceof DOMException && e.name === "AbortError")) fail(e);
+  }
 };
 $("export").onclick = async () => {
   video.pause();
   try {
-    const body = {
-      start: startAt(),
-      end: endAt(),
-      focus: input("focus").valueAsNumber,
-      ratio: settings.ratio,
-      style: settings.style,
-      lines: visible(),
-    };
+    const body = editData();
     message("Preparing export", "", true);
     const { id } = await api(
       "projects/" + project.id + "/export",

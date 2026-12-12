@@ -26,6 +26,14 @@ Open [127.0.0.1:5180](http://127.0.0.1:5180). Try the sample to generate a narra
 | `npm start` | Serve the existing build |
 | `npm test` | Run the Python tests |
 
+## YouTube and voiceovers
+
+Paste a public YouTube watch, Shorts, or youtu.be URL and choose **Import**. Use only videos you own or have permission to download. The app retrieves one video up to 1080p with yt-dlp, ignoring playlists and timestamp parameters. Live streams, login-only content, and videos YouTube restricts may fail. For those, choose a local copy you are allowed to use. URL imports need internet access. Transcription and rendering stay local.
+
+Under **Voice type**, keep the original audio or choose Samantha, Daniel, Karen, Moira, Aman, or Fred. In the editor, press play to hear the selected voice. The Mac reads the edited English captions in timed phrases, replacing all original audio including music. Turning off visible captions still allows narration. Add captions manually if the clip has no speech. Voices depend on macOS speech availability.
+
+If upgrading from an earlier clone, stop the previous server, run `npm run setup` to install the new Python dependency and run `npm run dev` to rebuild and start the app.
+
 ## Workflow
 
 - Set a target of 15, 30 or 60 seconds. Import a local video up to 4 GB and two hours.

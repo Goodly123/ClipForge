@@ -201,11 +201,13 @@ def caption_image(text, width, height, style):
     return output.getvalue()
 
 
-def render(path, out, edit):
+def render(path, out, edit, track=None):
     w, h = SIZES[edit.ratio]
     length = edit.end - edit.start
     crop = f"scale={w}:{h}:force_original_aspect_ratio=increase:reset_sar=1,crop={w}:{h}:(iw-ow)*{edit.focus/100}:(ih-oh)/2,setsar=1,fps=30"
     cmd = [*FF, "-ss", str(edit.start), "-i", path]
+    if track:
+        cmd += ["-i", track]
     burn = edit.style != "Off" and edit.lines
     if burn:
         cmd += [
@@ -218,7 +220,7 @@ def render(path, out, edit):
             "-i",
             "pipe:0",
             "-filter_complex",
-            f"[0:v]{crop}[v];[v][1:v]overlay=0:H*0.74-96:shortest=1[out]",
+            f"[0:v]{crop}[v];[v][{2 if track else 1}:v]overlay=0:H*0.74-96:shortest=1[out]",
             "-map",
             "[out]",
         ]
@@ -226,7 +228,7 @@ def render(path, out, edit):
         cmd += ["-vf", crop, "-map", "0:v:0"]
     cmd += [
         "-map",
-        "0:a:0?",
+        "1:a:0" if track else "0:a:0?",
         "-t",
         str(length),
         "-c:v",

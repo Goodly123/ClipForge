@@ -50,6 +50,34 @@
               hidden
               id="file"
             />
+            <form id="youtube">
+              <svg viewBox="0 0 24 18" aria-hidden="true">
+                <rect
+                  x="0"
+                  y="1"
+                  width="24"
+                  height="16"
+                  rx="5"
+                  fill="#ff3535"
+                />
+                <path d="M10 5.5v7L16 9Z" fill="white" />
+              </svg>
+              <input
+                type="text"
+                inputmode="url"
+                placeholder="Paste a YouTube link"
+                aria-label="YouTube link"
+                id="url"
+                required
+                maxlength="2048"
+              />
+              <button class="primary">
+                Import <i data-lucide="arrow-right"></i>
+              </button>
+            </form>
+            <small class="rights"
+              >Use videos you own or have permission to download.</small
+            >
             <div id="drop">
               <button class="primary" id="pick">
                 <i data-lucide="upload"></i>Choose video
@@ -105,6 +133,10 @@
               /></label>
             </div>
             <div id="custom" class="options"></div>
+            <p id="voiceNote" hidden>
+              Press play to preview. Narration reads your captions and replaces
+              all original sound.
+            </p>
             <label
               >Horizontal framing<input
                 type="range"

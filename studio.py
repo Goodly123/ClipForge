@@ -7,7 +7,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
-import engine
+import engine, media
+from fastapi.responses import Response
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
@@ -37,6 +38,7 @@ class Edit(BaseModel):
     focus: int = Field(ge=0, le=100)
     ratio: Literal["9:16", "16:9", "1:1"]
     style: Literal["Bold", "Mint", "Gold", "Off"]
+    voice: media.Voice = "Original"
     lines: list[Line] = Field(max_length=600)
 
 
@@ -94,7 +96,7 @@ def sample(folder):
     (folder / "sample.mp4").rename(folder / "original")
 
 
-def analyze(folder, name, target):
+def analyze(folder, name, target, url=None):
     id = folder.name
 
     def update(s):
@@ -102,7 +104,10 @@ def analyze(folder, name, target):
 
     try:
         path = folder / "original"
-        if not path.exists():
+        if url:
+            update("Importing from YouTube")
+            name = media.download_youtube(folder, url)
+        elif not path.exists():
             update("Creating sample narration")
             sample(folder)
         update("Reading video")
@@ -146,12 +151,48 @@ def analyze(folder, name, target):
             ),
         )
         jobs[id] = {"done": True}
+    except media.MediaError as e:
+        jobs[id] = {"error": str(e)}
+        shutil.rmtree(folder, ignore_errors=True)
     except Exception:
         traceback.print_exc()
         jobs[id] = {
             "error": "Could not process this video. Check the format, length, FFmpeg and English model availability."
         }
         shutil.rmtree(folder, ignore_errors=True)
+
+
+class Youtube(BaseModel):
+    url: str = Field(max_length=2048)
+    target: Literal["15", "30", "60"]
+
+
+@app.post("/api/youtube")
+def youtube(request: Youtube):
+    try:
+        url = media.youtube_url(request.url)
+    except media.MediaError as e:
+        raise HTTPException(400, str(e))
+    id = uuid.uuid4().hex
+    folder = root / id
+    folder.mkdir()
+    jobs[id] = {"status": "Queued"}
+    pool.submit(analyze, folder, "YouTube video", int(request.target), url)
+    return {"id": id}
+
+
+@app.post("/api/narration")
+def listen(edit: Edit):
+    if not 0.25 <= edit.end - edit.start <= 120 or edit.voice == "Original":
+        raise HTTPException(400, "Select a voice and a clip up to 120 seconds.")
+    try:
+        return Response(media.narration(edit), media_type="audio/wav")
+    except media.MediaError as e:
+        raise HTTPException(400, str(e))
+    except Exception:
+        raise HTTPException(
+            400, "Speech generation failed. Check the selected voice in macOS."
+        )
 
 
 @app.post("/api/import")
@@ -236,19 +277,28 @@ def delete(id: uuid.UUID):
 
 def export(folder, key, edit):
     path = folder / (key + ".mp4")
+    track = folder / (key + ".wav")
     try:
+        if edit.voice != "Original":
+            jobs[key] = {"status": "Generating " + edit.voice + " narration"}
+            track.write_bytes(media.narration(edit))
         jobs[key] = {"status": "Rendering your clip"}
-        engine.render(folder / "original", path, edit)
+        engine.render(
+            folder / "original", path, edit, track if track.exists() else None
+        )
         with lock:
             data = load(folder)
             data["exports"].append(key)
             save(folder, data)
         jobs[key] = {"done": True}
+    except media.MediaError as e:
+        jobs[key] = {"error": str(e)}
     except Exception:
         traceback.print_exc()
         path.unlink(missing_ok=True)
         jobs[key] = {"error": "Export failed. Check FFmpeg and available disk space."}
     finally:
+        track.unlink(missing_ok=True)
         with lock:
             active.discard(folder.name)
 
