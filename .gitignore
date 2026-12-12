@@ -1,0 +1,10 @@
+.venv/
+node_modules/
+dist/
+__pycache__/
+.projects/
+.DS_Store
+*.mp4
+*.aiff
+*.wav
+.env*

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ClipForge — Local video studio</title>
+    <link rel="icon" href="/logo.svg" />
+  </head>
+  <body>
+    <header>
+      <nav>
+        <button id="brand"><img src="/logo.svg" alt="" />ClipForge</button>
+        <button id="studio" class="tab active">
+          <i data-lucide="clapperboard"></i>Studio
+        </button>
+        <button id="projects" class="tab">
+          <i data-lucide="folder-open"></i>Projects
+        </button>
+        <span class="spacer"></span><span class="local"><b></b>Local mode</span>
+        <button title="How it works" id="help" aria-label="How it works">
+          <i data-lucide="circle-help"></i>
+        </button>
+      </nav>
+    </header>
+    <main>
+      <section id="home">
+        <div class="hero">
+          <div class="intro">
+            <div class="eyebrow">
+              <i data-lucide="sparkles"></i> AI CLIP GENERATOR
+            </div>
+            <h1>Long videos.<br /><em>Short clips.</em></h1>
+            <p>
+              Find the best moments, add captions, and turn your video into
+              shareable clips, right on your Mac.
+            </p>
+          </div>
+          <div class="art" aria-hidden="true">
+            <div class="frame mountain"><small>0:24</small></div>
+            <div class="frame skate"><small>0:18</small></div>
+            <div class="frame host">
+              <small>0:32</small><b>THIS CHANGES<br /><em>EVERYTHING.</em></b>
+              <div class="progress"></div>
+            </div>
+          </div>
+          <div class="upload">
+            <input
+              type="file"
+              accept=".mov,.mp4,.webm,.m4v,.avi,.mkv"
+              hidden
+              id="file"
+            />
+            <div id="drop">
+              <button class="primary" id="pick">
+                <i data-lucide="upload"></i>Choose video
+              </button>
+              <div>
+                or drag and drop here<small>MP4, MOV, WebM · Up to 4 GB</small>
+              </div>
+            </div>
+            <button id="sample">
+              <i data-lucide="circle-play"></i>Try a sample video
+            </button>
+          </div>
+        </div>
+        <div class="settings">
+          <h2><i data-lucide="sliders-horizontal"></i>Clip settings</h2>
+          <div id="defaults" class="options"></div>
+        </div>
+      </section>
+      <section id="library" hidden>
+        <div class="title">
+          <h2>Projects</h2>
+          <button class="primary new">
+            <i data-lucide="plus"></i>New project
+          </button>
+        </div>
+        <div id="list"></div>
+      </section>
+      <section id="edit" hidden>
+        <div class="title">
+          <button class="back" aria-label="Back to projects">
+            <i data-lucide="arrow-left"></i>
+          </button>
+          <h2 id="filename"></h2>
+          <span class="spacer"></span
+          ><button class="primary" id="export">
+            <i data-lucide="download"></i>Export MP4
+          </button>
+        </div>
+        <div class="editor">
+          <div class="panel selectors">
+            <h3>Suggested clips</h3>
+            <div id="moments"></div>
+            <h3>Trim in seconds</h3>
+            <div class="times">
+              <label
+                >Start<input
+                  id="start"
+                  type="number"
+                  min="0"
+                  step=".1" /></label
+              ><label
+                >End<input id="end" type="number" min="0" step=".1"
+              /></label>
+            </div>
+            <div id="custom" class="options"></div>
+            <label
+              >Horizontal framing<input
+                type="range"
+                min="0"
+                max="100"
+                value="50"
+                id="focus"
+            /></label>
+          </div>
+          <div class="panel screen">
+            <div id="stage">
+              <video playsinline preload="auto" id="video"></video>
+              <div id="sub"></div>
+            </div>
+            <div class="transport">
+              <button id="play" aria-label="Play or pause">
+                <i data-lucide="play"></i></button
+              ><input
+                id="seek"
+                type="range"
+                step=".01"
+                min="0"
+                value="0"
+              /><span id="time"></span>
+            </div>
+          </div>
+          <div class="panel transcript">
+            <div class="title">
+              <h3>Captions</h3>
+              <button id="add" title="Add caption at playhead">
+                <i data-lucide="plus"></i>Add
+              </button>
+            </div>
+            <div id="lines"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <dialog id="modal">
+      <div id="message"></div>
+      <button id="close">Close</button>
+    </dialog>
+    <script type="module" src="/src/app.ts"></script>
+  </body>
+</html>

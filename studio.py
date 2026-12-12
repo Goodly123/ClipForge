@@ -1,0 +1,278 @@
+from pathlib import Path
+import json, shutil, subprocess, threading, traceback, uuid
+from typing import Literal
+from concurrent.futures import ThreadPoolExecutor
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from pydantic import BaseModel, Field
+import engine
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+root = Path(".projects")
+root.mkdir(exist_ok=True)
+pool = ThreadPoolExecutor(max_workers=1)
+lock = threading.RLock()
+jobs = {}
+
+
+@app.middleware("http")
+async def local(request: Request, call_next):
+    if request.method != "GET" and request.headers.get("x-clipforge") != "studio":
+        return JSONResponse({"detail": "Use the local studio"}, 403)
+    return await call_next(request)
+
+
+class Line(BaseModel):
+    start: float = Field(ge=0, le=7201)
+    end: float = Field(gt=0, le=7201)
+    text: str = Field(max_length=80)
+
+
+class Edit(BaseModel):
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+    focus: int = Field(ge=0, le=100)
+    ratio: Literal["9:16", "16:9", "1:1"]
+    style: Literal["Bold", "Mint", "Gold", "Off"]
+    lines: list[Line] = Field(max_length=600)
+
+
+def save(folder, data):
+    (folder / "pending.json").write_text(json.dumps(data))
+    (folder / "pending.json").replace(folder / "project.json")
+
+
+def load(folder):
+    try:
+        return json.loads((folder / "project.json").read_text())
+    except FileNotFoundError:
+        raise HTTPException(404, "Project not found")
+
+
+def sample(folder):
+    if not shutil.which("say"):
+        raise ValueError("The sample needs macOS speech. Import a video instead.")
+    audio = folder / "voice.aiff"
+    subprocess.run(
+        [
+            "say",
+            "-v",
+            "Samantha",
+            "-o",
+            audio,
+            "What makes a great short video? Here is the secret. Start with a question that someone really wants answered. Cut the long introduction. Show the result first. Then explain how you did it. And finally, give your audience one simple thing to try today.",
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-i",
+            audio,
+            "-filter_complex",
+            "[0:a]showwaves=s=1280x720:mode=cline:colors=0xff6633:r=25,format=yuv420p[v]",
+            "-map",
+            "[v]",
+            "-map",
+            "0:a",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-c:a",
+            "aac",
+            folder / "sample.mp4",
+        ],
+        check=True,
+    )
+    audio.unlink()
+    (folder / "sample.mp4").rename(folder / "original")
+
+
+def analyze(folder, name, target):
+    id = folder.name
+
+    def update(s):
+        jobs[id] = dict(status=s)
+
+    try:
+        path = folder / "original"
+        if not path.exists():
+            update("Creating sample narration")
+            sample(folder)
+        update("Reading video")
+        length, audio, compatible = engine.inspect(path)
+        if not compatible:
+            update("Preparing browser preview")
+            subprocess.run(
+                [
+                    *engine.FF,
+                    "-i",
+                    path,
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "0:a:0?",
+                    "-vf",
+                    "scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    folder / "preview.mp4",
+                ],
+                check=True,
+            )
+        lines = engine.transcribe(path, length, update) if audio else []
+        clips = engine.moments(lines, length, target)
+        save(
+            folder,
+            dict(
+                id=id,
+                name=name,
+                duration=round(length, 2),
+                lines=lines,
+                clips=clips,
+                exports=[],
+            ),
+        )
+        jobs[id] = {"done": True}
+    except Exception:
+        traceback.print_exc()
+        jobs[id] = {
+            "error": "Could not process this video. Check the format, length, FFmpeg and English model availability."
+        }
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+@app.post("/api/import")
+async def upload(
+    request: Request,
+    name: str = "Sample",
+    target: Literal["15", "30", "60"] = "30",
+    demo: bool = False,
+):
+    id = uuid.uuid4().hex
+    folder = root / id
+    folder.mkdir()
+    try:
+        if not demo:
+            with (folder / "original").open("wb") as f:
+                async for block in request.stream():
+                    if f.tell() + len(block) > 4 * 1024**3:
+                        raise HTTPException(413, "Maximum file size is 4 GB.")
+                    f.write(block)
+        jobs[id] = {"status": "Queued"}
+        pool.submit(analyze, folder, name[:200], int(target))
+        return {"id": id}
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+
+@app.get("/api/jobs/{id}")
+def status(id: str):
+    return jobs.get(id, {"error": "Job interrupted. Please try again."})
+
+
+@app.get("/api/projects")
+def projects():
+    with lock:
+        items = []
+        for file in sorted(
+            root.glob("*/project.json"), key=lambda p: p.stat().st_mtime, reverse=True
+        ):
+            data = load(file.parent)
+            items.append({k: data[k] for k in ("id", "name", "duration", "exports")})
+        return items
+
+
+@app.get("/api/projects/{id}")
+def detail(id: uuid.UUID):
+    return load(root / id.hex)
+
+
+@app.get("/api/projects/{id}/video")
+def preview(id: uuid.UUID):
+    folder = root / id.hex
+    load(folder)
+    path = folder / "preview.mp4"
+    return FileResponse(
+        path if path.exists() else folder / "original", media_type="video/mp4"
+    )
+
+
+@app.get("/api/projects/{id}/export/{key}")
+def download(id: uuid.UUID, key: uuid.UUID):
+    folder = root / id.hex
+    if key.hex not in load(folder)["exports"]:
+        raise HTTPException(404)
+    return FileResponse(
+        folder / (key.hex + ".mp4"), filename="ClipForge-" + key.hex[:6] + ".mp4"
+    )
+
+
+active = set()
+
+
+@app.delete("/api/projects/{id}")
+def delete(id: uuid.UUID):
+    with lock:
+        if id.hex in active:
+            raise HTTPException(409, "Wait for the export to finish.")
+        folder = root / id.hex
+        load(folder)
+        shutil.rmtree(folder)
+
+
+def export(folder, key, edit):
+    path = folder / (key + ".mp4")
+    try:
+        jobs[key] = {"status": "Rendering your clip"}
+        engine.render(folder / "original", path, edit)
+        with lock:
+            data = load(folder)
+            data["exports"].append(key)
+            save(folder, data)
+        jobs[key] = {"done": True}
+    except Exception:
+        traceback.print_exc()
+        path.unlink(missing_ok=True)
+        jobs[key] = {"error": "Export failed. Check FFmpeg and available disk space."}
+    finally:
+        with lock:
+            active.discard(folder.name)
+
+
+@app.post("/api/projects/{id}/export")
+def create_export(id: uuid.UUID, edit: Edit):
+    folder = root / id.hex
+    with lock:
+        data = load(folder)
+        if (
+            not 0.25 <= edit.end - edit.start <= 120
+            or edit.end > data["duration"]
+            or any(c.start >= c.end for c in edit.lines)
+        ):
+            raise HTTPException(
+                400, "Check the clip and caption times. Clips can be up to 120 seconds."
+            )
+        if id.hex in active:
+            raise HTTPException(409, "This project is already rendering.")
+        active.add(id.hex)
+        key = uuid.uuid4().hex
+        jobs[key] = {"status": "Queued"}
+        pool.submit(export, folder, key, edit)
+        return {"id": key}
+
+
+app.mount("/", StaticFiles(directory="dist", html=True))
