@@ -90,6 +90,22 @@ let project: Project,
   lines: Line[] = [],
   busy = false,
   selected = 0;
+const fit = () => settings.ratio === "fit";
+const ratio = () => (fit() ? "9:16" : settings.ratio);
+type SocialCopy = {
+  tiktok: string;
+  instagram: string;
+  youtube: string;
+  title: string;
+  method: string;
+};
+type Draft = {
+  brief: string;
+  copy?: SocialCopy;
+  source?: string;
+  edited?: boolean;
+};
+let drafts: Record<number, Draft> = {};
 let settings = {
   voice: "Original",
   target: "30",
@@ -126,14 +142,20 @@ function options(container: string) {
         video.pause();
         narration.pause();
       }
+      const wasFit = fit();
       settings[key] = select.value;
-      if (key === "style" && select.value === "Meme") {
+      if (key === "ratio" && container === "custom") {
+        if (fit()) input("framing").value = "Wide";
+        else if (wasFit) input("framing").value = "Auto";
+      }
+      if (key === "style" && select.value === "Meme" && !fit()) {
         settings.ratio = "9:16";
         options(container);
       }
       if (
         key === "ratio" &&
         select.value !== "9:16" &&
+        !fit() &&
         settings.style === "Meme"
       ) {
         settings.style = "Auto";
@@ -156,6 +178,7 @@ function options(container: string) {
     });
   option("ratio", "Aspect ratio", "ratio", {
     "9:16": "9:16 · Vertical",
+    fit: "9:16 · Fit full video",
     "1:1": "1:1 · Square",
     "16:9": "16:9 · Landscape",
   });
@@ -195,6 +218,7 @@ function saveDraft() {
         focus: input("focus").value,
         settings,
         selected,
+        drafts,
       }),
     );
   } catch {
@@ -230,7 +254,7 @@ $("close").onclick = () => modal.close();
 $("help").onclick = () =>
   message(
     "How ClipForge works",
-    "Choose an English video up to 2 hours long. Whisper transcribes it locally. ClipForge checks opening hooks, complete thoughts, topic overlap and delivery. A score is an editing guide. Voice numbers are estimates. Choose Meme for a square picture on black with optional fixed text. Review the cut, fix any captions and export an MP4. Projects keep source files and finished exports on this Mac. Draft edits autosave in this browser.",
+    "Choose an English video up to 2 hours long. Whisper transcribes it locally. ClipForge checks opening hooks, complete thoughts, topic overlap and delivery. A score is an editing guide. Voice numbers are estimates. Choose 9:16 · Fit full video to keep the entire picture with black bars. Choose Descriptions to draft social copy for the selected clip. Review the cut, fix any captions and export an MP4. Projects keep source files and finished exports on this Mac. Draft edits autosave in this browser.",
   );
 async function api(path: string, method = "GET", body?: BodyInit) {
   const response = await fetch("/api/" + path, {
@@ -391,6 +415,7 @@ async function openProject(id: string) {
   try {
     project = await api("projects/" + id);
     const draft = JSON.parse(localStorage.getItem("draft:" + id) || "null");
+    drafts = draft?.drafts ?? {};
     if (draft) {
       project.clips = draft.clips;
       settings = { voice: "Original", ...draft.settings };
@@ -402,8 +427,9 @@ async function openProject(id: string) {
     input("vertical").value = draft?.finish?.vertical ?? 25;
     input("meme").value = draft?.finish?.meme ?? "";
     input("zone").value = draft?.finish?.zone ?? 68;
-    input("framing").value =
-      draft?.finish?.framing ?? (draft ? "Manual" : "Auto");
+    input("framing").value = fit()
+      ? "Wide"
+      : (draft?.finish?.framing ?? (draft ? "Manual" : "Auto"));
     input("enhance").checked = draft?.finish?.enhance ?? true;
     input("tighten").checked = draft?.finish?.tighten ?? true;
     $("filename").textContent = project.name;
@@ -444,13 +470,17 @@ function finishSettings() {
     meme: input("meme").value,
     vertical: Number(input("vertical").value),
     zone: Number(input("zone").value),
-    framing: input("framing").value,
+    framing: fit() ? "Wide" : input("framing").value,
     enhance: input("enhance").checked,
     tighten: input("tighten").checked,
   };
 }
 for (const id of ["zone", "framing", "enhance", "tighten"])
   $(id).onchange = () => {
+    if (id === "framing" && ratio() === "9:16") {
+      settings.ratio = input("framing").value === "Wide" ? "fit" : "9:16";
+      options("custom");
+    }
     refresh();
     saveDraft();
   };
@@ -627,24 +657,28 @@ $("meme").oninput = () => {
   saveDraft();
 };
 function refresh() {
-  const meme = settings.style === "Meme";
-  $("memePanel").hidden = !meme;
+  const full = fit() || input("framing").value === "Wide";
+  const meme = settings.style === "Meme" && !full;
+  $("memePanel").hidden = settings.style !== "Meme";
+  input("focus").disabled = full;
+  $("stage").classList.toggle("fit", full);
   $("memeY").hidden = !meme || video.videoHeight <= video.videoWidth;
   $("stage").classList.toggle("meme", meme);
+  $("stage").classList.toggle("memeText", settings.style === "Meme");
   input("framing").disabled = meme;
   $("voiceNote").hidden = settings.voice === "Original";
-  const [w, h] = settings.ratio.split(":").map(Number);
+  const [w, h] = ratio().split(":").map(Number);
   const stage = $("stage");
   stage.style.aspectRatio = w + "/" + h;
   stage.style.width = "min(100cqw," + (100 * w) / h + "cqh)";
-  video.style.objectFit =
-    !meme && input("framing").value === "Wide" ? "contain" : "cover";
+  video.style.objectFit = full ? "contain" : "cover";
   $("sub").style.top =
     meme && input("zone").value === "68" ? "58.5%" : input("zone").value + "%";
-  video.style.objectPosition =
-    input("focus").value +
-    "% " +
-    (meme ? input("vertical").value + "%" : "center");
+  video.style.objectPosition = full
+    ? "center"
+    : input("focus").value +
+      "% " +
+      (meme ? input("vertical").value + "%" : "center");
   sub();
 }
 let active: Line | undefined;
@@ -771,7 +805,7 @@ function editData() {
     end: endAt(),
     ...finishSettings(),
     focus: input("focus").valueAsNumber,
-    ratio: settings.ratio,
+    ratio: ratio(),
     style: settings.style,
     voice: settings.voice,
     lines: visible(),
@@ -869,3 +903,144 @@ $("export").onclick = async () => {
   }
 };
 show("home");
+
+const social = $("social") as HTMLDialogElement;
+let platform: keyof Pick<SocialCopy, "tiktok" | "instagram" | "youtube"> =
+  "tiktok";
+const draftForClip = () => (drafts[selected] ??= { brief: "" });
+function sourceText() {
+  const words = visible()
+    .map((c) => {
+      if (c.words?.map((w) => w.text).join(" ") === c.text)
+        return c.words
+          .filter((w) => w.end > startAt() && w.start < endAt())
+          .map((w) => w.text)
+          .join(" ");
+      return c.text;
+    })
+    .join(" ")
+    .trim();
+  return {
+    transcript: words,
+    headline: settings.style === "Meme" ? input("meme").value : "",
+    context: input("brief").value.trim(),
+  };
+}
+function sourceKey() {
+  return JSON.stringify([startAt(), endAt(), sourceText()]);
+}
+const countCopy = () => {
+  $("charcount").textContent = input("copyText").value.length + " characters";
+};
+function displayCopy() {
+  const draft = draftForClip();
+  const copy = draft.copy;
+  $("drafts").hidden = !copy;
+  $("socialstatus").textContent = !copy
+    ? ""
+    : draft.source !== sourceKey()
+      ? "Clip or context changed. Regenerate to update your drafts."
+      : copy.method +
+        " · Saved in this browser. Review details before sharing.";
+  if (!copy) return;
+  input("ytTitle").value = copy.title;
+  input("copyText").value = copy[platform];
+  $("headlineRow").hidden = $("copyTitle").hidden = platform !== "youtube";
+  document
+    .querySelectorAll<HTMLButtonElement>("#platforms button")
+    .forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.name === platform)),
+    );
+  countCopy();
+}
+$("describe").onclick = () => {
+  video.pause();
+  input("brief").value = draftForClip().brief;
+  $("socialsource").textContent =
+    "Clip " +
+    (selected + 1) +
+    " · " +
+    timestamp(startAt()) +
+    " – " +
+    timestamp(endAt()) +
+    " · " +
+    (sourceText().transcript
+      ? "Uses your edited captions."
+      : "Add context if there’s no dialogue.");
+  displayCopy();
+  social.showModal();
+};
+$("dismiss").onclick = () => social.close();
+$("brief").oninput = () => {
+  draftForClip().brief = input("brief").value;
+  displayCopy();
+  saveDraft();
+};
+$("generate").onclick = async () => {
+  const draft = draftForClip();
+  if (
+    draft.edited &&
+    !confirm("Replace your edited descriptions for this clip?")
+  )
+    return;
+  const source = sourceText();
+  if (!source.transcript && !source.context && !source.headline) {
+    $("socialstatus").textContent =
+      "Describe the video above to generate captions for a silent clip.";
+    return;
+  }
+  const key = sourceKey();
+  const previous = JSON.stringify(draft.copy);
+  const owner = drafts;
+  const id = selected;
+  const button = $("generate") as HTMLButtonElement;
+  button.disabled = true;
+  $("socialstatus").textContent = "Writing three drafts on your Mac…";
+  try {
+    const copy = await api("descriptions", "POST", JSON.stringify(source));
+    if (
+      owner !== drafts ||
+      id !== selected ||
+      key !== sourceKey() ||
+      (previous !== JSON.stringify(draft.copy) &&
+        !confirm("Replace your edited descriptions with the new drafts?"))
+    )
+      return;
+    Object.assign(draft, { copy, source: key, edited: false });
+    displayCopy();
+    saveDraft();
+  } catch (e) {
+    $("socialstatus").textContent =
+      e instanceof Error ? e.message : "Could not generate. Try again.";
+  } finally {
+    button.disabled = false;
+  }
+};
+document.querySelectorAll<HTMLButtonElement>("#platforms button").forEach(
+  (b) =>
+    (b.onclick = () => {
+      platform = b.dataset.name as typeof platform;
+      displayCopy();
+    }),
+);
+$("copyText").oninput = $("ytTitle").oninput = () => {
+  const draft = draftForClip();
+  if (!draft.copy) return;
+  draft.copy[platform] = input("copyText").value;
+  draft.copy.title = input("ytTitle").value;
+  draft.edited = true;
+  countCopy();
+  saveDraft();
+};
+async function copyField(id: string) {
+  const field = input(id);
+  try {
+    await navigator.clipboard.writeText(field.value);
+    $("socialstatus").textContent = "Copied to clipboard.";
+  } catch {
+    field.select();
+    $("socialstatus").textContent = "Text selected. Press ⌘C to copy.";
+  }
+}
+$("copyTitle").onclick = () => copyField("ytTitle");
+$("copyPost").onclick = () => copyField("copyText");

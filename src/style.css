@@ -955,7 +955,7 @@ video {
   position: absolute;
   top: 21.875%;
 }
-#stage.meme #sub {
+#stage.memeText #sub {
   left: 46.8%;
   width: 81%;
   white-space: pre-line;
@@ -971,4 +971,117 @@ video {
 }
 #sub:empty {
   display: none;
+}
+#stage.fit {
+  background: #000;
+}
+#describe,
+#social #copyPost,
+#social #copyTitle {
+  border: 1px solid #414149;
+  border-radius: 10px;
+  padding: 11px 14px;
+  font-size: 14px;
+}
+#describe svg,
+#social h2 svg {
+  color: var(--accent);
+}
+#social {
+  width: min(560px, 94vw);
+  max-height: 92dvh;
+}
+#social button {
+  margin: 0;
+}
+#social .title {
+  margin: 0;
+  gap: 8px;
+}
+#social h2 {
+  display: flex;
+  align-items: center;
+}
+#social p {
+  margin: 10px 0 16px;
+  font-size: 13px;
+}
+#social label {
+  display: block;
+  font-size: 13px;
+}
+#social textarea,
+#social input {
+  display: block;
+  width: 100%;
+  background: #101014;
+  color: white;
+  border-radius: 9px;
+  padding: 11px;
+  border: 1px solid #393940;
+  margin: 6px 0 13px;
+  font:
+    14px/1.55 "Inter Variable",
+    sans-serif;
+  resize: vertical;
+}
+#social #dismiss {
+  font-size: 25px;
+  color: #bfbfc7;
+}
+#social small {
+  margin-right: auto;
+  color: var(--muted);
+}
+#social #generate {
+  width: 100%;
+}
+#generate:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+#platforms {
+  display: flex;
+  gap: 5px;
+  background: #101014;
+  padding: 4px;
+  border-radius: 10px;
+  margin-bottom: 17px;
+}
+#platforms button {
+  flex: 1;
+  color: var(--muted);
+  font-size: 14px;
+  border-radius: 7px;
+  padding: 8px 5px;
+}
+#platforms button[aria-pressed="true"] {
+  background: #38383f;
+  color: white;
+}
+@media (max-width: 630px) {
+  #edit > .title {
+    flex-wrap: wrap;
+  }
+  #edit > .title h2 {
+    max-width: calc(100% - 40px);
+  }
+  #edit > .title .spacer {
+    display: none;
+  }
+  #describe,
+  #export {
+    flex: 1;
+  }
+  #social {
+    padding: 17px;
+  }
+  #social #copyTitle,
+  #social #copyPost {
+    padding: 8px;
+    font-size: 12px;
+  }
+  #social small {
+    font-size: 11px;
+  }
 }

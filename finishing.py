@@ -223,6 +223,13 @@ def validate(path, w, h, duration, has_audio, report):
         resolution=f"{w} × {h}",
         rate=video["avg_frame_rate"],
     )
+    # Ignore intentional matte bars when testing the active image.
+    aspect = report.get("sourceAspect", w / h)
+    picture = ""
+    if report["layout"] == "Wide":
+        picture = f"crop={int(min(w,h*aspect))//2*2}:{int(min(h,w/aspect))//2*2},"
+    elif report["layout"] == "Meme":
+        picture = f"crop={w}:{w},"
     warnings = report["warnings"]
     cmd = [
         "ffmpeg",
@@ -233,7 +240,8 @@ def validate(path, w, h, duration, has_audio, report):
         "-i",
         path,
         "-vf",
-        "scale=320:-2,blackdetect=d=0.35:pix_th=0.04,freezedetect=n=-50dB:d=2.5",
+        picture
+        + "scale=320:-2,blackdetect=d=0.35:pix_th=0.04,freezedetect=n=-50dB:d=2.5",
     ]
     if audio:
         if (

@@ -112,6 +112,8 @@
           </button>
           <h2 id="filename"></h2>
           <span class="spacer"></span
+          ><button id="describe">
+            <i data-lucide="sparkles"></i>Descriptions</button
           ><button class="primary" id="export">
             <i data-lucide="download"></i>Export MP4
           </button>
@@ -176,7 +178,7 @@
                   <option value="Manual">Manual crop</option>
                   <option value="Follow">Follow subject</option>
                   <option value="Duo">Two speakers · stacked</option>
-                  <option value="Wide">Full view</option>
+                  <option value="Wide">Fit full video · black bars</option>
                 </select></label
               >
               <label
@@ -237,6 +239,43 @@
         </div>
       </section>
     </main>
+    <dialog id="social" aria-labelledby="socialheading">
+      <div class="title">
+        <h2 id="socialheading">
+          <i data-lucide="sparkles"></i>Clip descriptions
+        </h2>
+        <button id="dismiss" aria-label="Close descriptions">×</button>
+      </div>
+      <p id="socialsource"></p>
+      <label
+        >Extra context (optional)<textarea
+          id="brief"
+          maxlength="400"
+          rows="2"
+          placeholder="What happens on screen? Add details about the clip."
+        ></textarea>
+      </label>
+      <button class="primary" id="generate">
+        <i data-lucide="sparkles"></i>Generate all three
+      </button>
+      <p id="socialstatus" role="status"></p>
+      <div id="drafts" hidden>
+        <div id="platforms">
+          <button data-name="tiktok">TikTok</button
+          ><button data-name="instagram">Instagram</button
+          ><button data-name="youtube">YouTube</button>
+        </div>
+        <label id="headlineRow"
+          >YouTube title<input id="ytTitle" maxlength="100"
+        /></label>
+        <label>Description<textarea id="copyText" rows="7"></textarea></label>
+        <div class="title">
+          <small id="charcount"></small
+          ><button id="copyTitle">Copy title</button
+          ><button id="copyPost">Copy description</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="modal">
       <div id="message"></div>
       <button id="close">Close</button>

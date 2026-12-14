@@ -167,6 +167,7 @@ def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=N
     profile = clip.get("category", "General")
     style = clip.get("style", "Viral") if edit.style == "Auto" else edit.style
     graph, zone, report = framing.camera(analysis, edit, w, h, profile)
+    report["sourceAspect"] = analysis["aspect"]
     rate = analysis["fps"]
     fps = float(Fraction(rate))
     cuts = finishing.pauses(source_lines or [], edit, profile, fps)

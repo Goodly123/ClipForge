@@ -225,7 +225,7 @@ def camera(data, edit, w, h, profile):
     coverage = len(tracked) / max(1, len(samples))
     span = (w / h) / data["aspect"]
     mode = edit.framing
-    if edit.style == "Meme":
+    if edit.style == "Meme" and mode != "Wide":
         vertical = getattr(edit, "vertical", 25) / 100
         graph = f"scale={w}:{w}:force_original_aspect_ratio=increase:reset_sar=1,crop={w}:{w}:(iw-ow)*{edit.focus/100}:(ih-oh)*{vertical},pad={w}:{h}:0:(oh-ih)/2:black"
         zone = 0.585 if edit.zone == 68 else edit.zone / 100
@@ -274,12 +274,12 @@ def camera(data, edit, w, h, profile):
         warnings.append(
             "Speaker choice uses visible mouth motion. Check exchanges and reactions."
         )
-    if mode != "Manual" and not data.get("vision"):
+    if edit.framing not in ("Manual", "Wide") and not data.get("vision"):
         warnings.append("Native subject detection unavailable. Check the full view.")
     if mode == "Follow" and switches > max(3, len(samples) / 7):
         warnings.append("Frequent speaker changes. Check the full view.")
         mode = "Wide"
-    fit = f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=0x101015"
+    fit = f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"
     if mode == "Wide":
         graph = fit
     elif mode == "Duo":

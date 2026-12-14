@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
-import engine, media, framing
+import engine, media, framing, descriptions
 from fastapi.responses import Response
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -395,6 +395,14 @@ def create_export(id: uuid.UUID, edit: Edit):
         jobs[key] = {"status": "Queued"}
         pool.submit(export, folder, key, edit)
         return {"id": key}
+
+
+@app.post("/api/descriptions")
+def describe(source: descriptions.Source):
+    try:
+        return descriptions.generate(source)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 app.mount("/", StaticFiles(directory="dist", html=True))

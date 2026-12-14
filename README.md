@@ -34,6 +34,16 @@ Under **Voice type**, keep the original audio or choose Samantha, Daniel, Karen,
 
 If upgrading from an earlier clone, stop the previous server, run `npm run setup` to install the new Python dependency and run `npm run dev` to rebuild and start the app.
 
+## Keep the whole picture
+
+Choose **Aspect ratio → 9:16 · Fit full video** before importing or in the editor. The source keeps its proportions, centered inside a 1080 × 1920 canvas. Landscape recordings get black bars above and below. Portrait sources that already fill the canvas need no bars. The setting also works with fixed Meme text. Select **9:16 · Vertical** to switch back to automatic framing. To keep the bars empty, use **Finishing controls → Caption height → Center** or turn captions off.
+
+## Draft social descriptions
+
+Choose a clip and click **Descriptions** beside Export MP4. Correct the subtitles first. Add optional context for things seen on screen, especially clips without speech. Click **Generate all three** for TikTok, Instagram and YouTube drafts, including a separate YouTube title. Edit or copy each one. Drafts are saved in this browser per project and clip. Regenerate after changing the cut or its text. Nothing is posted.
+
+The generator uses local Ollama with the installed `llama3.2:3b` model. When the default model files are installed but the service is stopped, ClipForge starts a temporary loopback-only Ollama process and closes it afterward. No download or API key is required. Without the model, it assembles drafts from clip excerpts and simple topical tags. Set `CLIPFORGE_DESCRIPTIONS=offline` to always use excerpts. Some unsupported numbers trigger a fallback, but drafts can still misstate facts. Review before posting.
+
 ## Upgraded editor
 
 Start with a new import to get word timing, selection scores and automatic profiles. Older projects still open, retain their original cuts, and get a camera scan on first export. Reimport the original if you want it ranked again.
