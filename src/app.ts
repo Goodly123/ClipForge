@@ -52,12 +52,37 @@ const input = (id: string) => $(id) as HTMLInputElement;
 const video = $("video") as HTMLVideoElement,
   modal = $("modal") as HTMLDialogElement;
 type Range = { start: number; end: number };
-type Line = Range & { text: string };
+type Word = Range & { text: string; confidence: number; suggestion?: string };
+type Line = Range & { text: string; words?: Word[]; speaker?: number };
+type Variant = Range & { label: string; score: number; style: string };
+type Clip = Range & {
+  score?: number;
+  category?: string;
+  title?: string;
+  band?: string;
+  hook?: string;
+  takeaway?: string;
+  reason?: string;
+  scores?: Record<string, number>;
+  weaknesses?: string[];
+  style?: string;
+  variants?: Variant[];
+  review?: { reason: string };
+  analysis?: string;
+};
+type Report = {
+  warnings: string[];
+  resolution: string;
+  duration: number;
+  layout: string;
+  style: string;
+  removed: number;
+};
 type Project = {
   name: string;
   id: string;
   duration: number;
-  clips: Range[];
+  clips: Clip[];
   lines: Line[];
   exports: string[];
 };
@@ -69,7 +94,7 @@ let settings = {
   voice: "Original",
   target: "30",
   ratio: "9:16",
-  style: "Gold",
+  style: "Auto",
 };
 const timestamp = (n: number) =>
   Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
@@ -102,6 +127,18 @@ function options(container: string) {
         narration.pause();
       }
       settings[key] = select.value;
+      if (key === "style" && select.value === "Meme") {
+        settings.ratio = "9:16";
+        options(container);
+      }
+      if (
+        key === "ratio" &&
+        select.value !== "9:16" &&
+        settings.style === "Meme"
+      ) {
+        settings.style = "Auto";
+        options(container);
+      }
       label.querySelector("strong")!.textContent = choices[select.value];
       if (container === "custom") {
         refresh();
@@ -123,6 +160,13 @@ function options(container: string) {
     "16:9": "16:9 · Landscape",
   });
   option("style", "Caption style", "captions", {
+    Auto: "Auto · by content",
+    Meme: "Meme · square on black",
+    Viral: "Viral Bold",
+    Premium: "Premium Minimal",
+    Dynamic: "Dynamic Entertainment",
+    Cinematic: "Cinematic Storytelling",
+    Educational: "Educational",
     Gold: "Bold yellow",
     Bold: "Bold white",
     Mint: "Mint green",
@@ -145,7 +189,8 @@ function saveDraft() {
     localStorage.setItem(
       "draft:" + project.id,
       JSON.stringify({
-        lines,
+        lines: lines.map(({ start, end, text }) => ({ start, end, text })),
+        finish: finishSettings(),
         clips: project.clips,
         focus: input("focus").value,
         settings,
@@ -177,6 +222,7 @@ function message(title: string, description = "", progress = false) {
   $("close").hidden = progress;
   if (!modal.open) modal.showModal();
 }
+modal.onclose = () => $("message").querySelector("video")?.pause();
 modal.oncancel = (e) => {
   if (busy) e.preventDefault();
 };
@@ -184,7 +230,7 @@ $("close").onclick = () => modal.close();
 $("help").onclick = () =>
   message(
     "How ClipForge works",
-    "Choose an English video up to 2 hours long. Whisper transcribes it locally. ClipForge suggests up to eight moments using speech density, sentence breaks and opening phrases. Review the cut, fix any captions and export an MP4. Projects keep source files and finished exports on this Mac. Draft edits autosave in this browser.",
+    "Choose an English video up to 2 hours long. Whisper transcribes it locally. ClipForge checks opening hooks, complete thoughts, topic overlap and delivery. A score is an editing guide. Voice numbers are estimates. Choose Meme for a square picture on black with optional fixed text. Review the cut, fix any captions and export an MP4. Projects keep source files and finished exports on this Mac. Draft edits autosave in this browser.",
   );
 async function api(path: string, method = "GET", body?: BodyInit) {
   const response = await fetch("/api/" + path, {
@@ -217,7 +263,7 @@ async function wait(id: string) {
   for (;;) {
     const state = await api("jobs/" + id);
     if (state.error) throw new Error(state.error);
-    if (state.done) return;
+    if (state.done) return state.report as Report | undefined;
     message(
       state.status,
       "Processing locally. Longer videos may take several minutes.",
@@ -349,7 +395,17 @@ async function openProject(id: string) {
       project.clips = draft.clips;
       settings = { voice: "Original", ...draft.settings };
     }
-    lines = draft?.lines ?? project.lines;
+    const byTime = new Map(project.lines.map((l) => [l.start, l]));
+    lines =
+      draft?.lines?.map((l: Line) => ({ ...byTime.get(l.start), ...l })) ??
+      project.lines;
+    input("vertical").value = draft?.finish?.vertical ?? 25;
+    input("meme").value = draft?.finish?.meme ?? "";
+    input("zone").value = draft?.finish?.zone ?? 68;
+    input("framing").value =
+      draft?.finish?.framing ?? (draft ? "Manual" : "Auto");
+    input("enhance").checked = draft?.finish?.enhance ?? true;
+    input("tighten").checked = draft?.finish?.tighten ?? true;
     $("filename").textContent = project.name;
     input("focus").value = draft?.focus ?? "50";
     show("edit");
@@ -358,8 +414,15 @@ async function openProject(id: string) {
     $("moments").replaceChildren();
     project.clips.forEach(({ start, end }, i) => {
       const b = document.createElement("button");
+      const info = project.clips[i];
       b.textContent =
-        "#" + (i + 1) + "　" + timestamp(start) + " – " + timestamp(end);
+        (info.score
+          ? info.score + "/100 · " + info.category
+          : "Manual review") +
+        " · " +
+        timestamp(start) +
+        " – " +
+        timestamp(end);
       b.onclick = () => {
         selected = i;
         Array.from($("moments").children).forEach((el) =>
@@ -375,6 +438,91 @@ async function openProject(id: string) {
   } catch (e) {
     fail(e);
   }
+}
+function finishSettings() {
+  return {
+    meme: input("meme").value,
+    vertical: Number(input("vertical").value),
+    zone: Number(input("zone").value),
+    framing: input("framing").value,
+    enhance: input("enhance").checked,
+    tighten: input("tighten").checked,
+  };
+}
+for (const id of ["zone", "framing", "enhance", "tighten"])
+  $(id).onchange = () => {
+    refresh();
+    saveDraft();
+  };
+function editorialInfo(clip: Clip) {
+  const label = $("moments").children[selected];
+  const original = clip.variants?.[0];
+  const changed =
+    original && (clip.start !== original.start || clip.end !== original.end);
+  label.textContent =
+    (clip.score
+      ? (changed ? "Adjusted · " : clip.score + "/100 · ") + clip.category
+      : "Manual review") +
+    "  ·  " +
+    timestamp(clip.start) +
+    " – " +
+    timestamp(clip.end);
+  const body = $("storyBody");
+  body.replaceChildren();
+  const detail = (s: string) => {
+    const p = document.createElement("p");
+    p.textContent = s;
+    body.append(p);
+  };
+  if (clip.score) {
+    detail(clip.title || "");
+    detail(
+      clip.band +
+        " · " +
+        clip.analysis +
+        ". Scores refer to the original suggestion and do not predict views.",
+    );
+    detail(clip.reason || "");
+    if (clip.review) detail(clip.review.reason);
+    detail("Closing thought — " + clip.takeaway);
+    for (const [key, value] of Object.entries(clip.scores || {}))
+      detail(key + " · " + value);
+  } else
+    detail("No ranked suggestion for this range. Review the trim manually.");
+  clip.weaknesses?.forEach(detail);
+  const menu = $("version") as HTMLSelectElement;
+  menu.replaceChildren();
+  $("versions").hidden = !clip.score;
+  if (!clip.score) return;
+  const choices = [...(clip.variants || [])];
+  for (const [label, style] of [
+    ["Minimal", "Premium"],
+    ["High energy", "Dynamic"],
+    ["Storytelling", "Cinematic"],
+  ])
+    if (original && original.style !== style)
+      choices.push({ ...original, label, style });
+  menu.add(new Option("Choose a version", ""));
+  for (const [i, v] of choices.entries())
+    menu.add(
+      new Option(
+        v.label +
+          " · " +
+          Math.round(v.end - v.start) +
+          "s" +
+          (v.label === "Shorter opening" ? " · " + v.score + "/100" : ""),
+        String(i),
+      ),
+    );
+  menu.onchange = () => {
+    if (!menu.value) return;
+    const v = choices[Number(menu.value)];
+    input("start").value = String(v.start);
+    input("end").value = String(v.end);
+    settings.style = v.style;
+    options("custom");
+    trim();
+  };
 }
 function trim() {
   video.pause();
@@ -392,9 +540,8 @@ function trim() {
     );
     return;
   }
-  project.clips[selected] = { start: a, end: b };
-  $("moments").children[selected].textContent =
-    "#" + (selected + 1) + "　" + timestamp(a) + " – " + timestamp(b);
+  Object.assign(project.clips[selected], { start: a, end: b });
+  editorialInfo(project.clips[selected]);
   input("seek").min = String(a);
   input("seek").max = String(b);
   video.currentTime = a;
@@ -412,7 +559,21 @@ function rows() {
     row.innerHTML =
       '<footer><button></button><button aria-label="Remove caption">×</button></footer><input maxlength="80" aria-label="Caption text">';
     const [seek, remove] = row.querySelectorAll("button");
-    seek.textContent = timestamp(c.start);
+    seek.textContent =
+      timestamp(c.start) + (c.speaker ? " · Voice " + c.speaker : "");
+    const uncertain = c.words?.filter(
+      (w) => w.confidence < 0.55 || w.suggestion,
+    );
+    if (uncertain?.length) {
+      seek.textContent += " · Verify";
+      seek.title =
+        "Check transcription: " +
+        uncertain
+          .map((w) =>
+            w.suggestion ? w.text + " (possibly " + w.suggestion + ")" : w.text,
+          )
+          .join(" ");
+    }
     seek.onclick = () => {
       video.pause();
       video.currentTime = Math.max(startAt(), c.start);
@@ -457,13 +618,33 @@ $("add").onclick = () => {
   saveDraft();
   $("lines").children[visible().indexOf(c)]?.querySelector("input")?.focus();
 };
+$("vertical").oninput = () => {
+  refresh();
+  saveDraft();
+};
+$("meme").oninput = () => {
+  sub();
+  saveDraft();
+};
 function refresh() {
+  const meme = settings.style === "Meme";
+  $("memePanel").hidden = !meme;
+  $("memeY").hidden = !meme || video.videoHeight <= video.videoWidth;
+  $("stage").classList.toggle("meme", meme);
+  input("framing").disabled = meme;
   $("voiceNote").hidden = settings.voice === "Original";
   const [w, h] = settings.ratio.split(":").map(Number);
   const stage = $("stage");
   stage.style.aspectRatio = w + "/" + h;
   stage.style.width = "min(100cqw," + (100 * w) / h + "cqh)";
-  video.style.objectPosition = input("focus").value + "% center";
+  video.style.objectFit =
+    !meme && input("framing").value === "Wide" ? "contain" : "cover";
+  $("sub").style.top =
+    meme && input("zone").value === "68" ? "58.5%" : input("zone").value + "%";
+  video.style.objectPosition =
+    input("focus").value +
+    "% " +
+    (meme ? input("vertical").value + "%" : "center");
   sub();
 }
 let active: Line | undefined;
@@ -472,17 +653,54 @@ function sub() {
   const cue = lines.find((c) => c.start <= t && c.end > t);
   const caption = $("sub");
   caption.textContent = settings.style === "Off" ? "" : cue?.text || "";
+  const preset =
+    settings.style === "Auto"
+      ? project.clips[selected].style || "Viral"
+      : settings.style;
+  if (preset === "Meme" && input("meme").value.trim())
+    caption.textContent = input("meme").value;
+  caption.classList.toggle(
+    "clean",
+    ["Premium", "Educational", "Cinematic"].includes(preset),
+  );
   caption.style.color =
     settings.style === "Gold"
       ? "#ffdb3d"
       : settings.style === "Mint"
         ? "#66ffc2"
         : "white";
+  if (
+    cue &&
+    ["Dynamic", "Educational", "Viral"].includes(preset) &&
+    cue.words?.map((w) => w.text).join(" ") === cue.text
+  ) {
+    caption.replaceChildren();
+    for (const word of cue.words) {
+      const s = document.createElement("span");
+      if (
+        t >= word.start &&
+        /[0-9]|profit|price|secret|mistake|cost|risk|lost|never/i.test(
+          word.text,
+        )
+      )
+        s.style.color = preset === "Dynamic" ? "#68ffbb" : "#ffdb3d";
+      s.textContent = word.text;
+      caption.append(s, " ");
+    }
+  }
   const width = $("stage").clientWidth;
   const size = Math.min(width * 0.092, $("stage").clientHeight * 0.075);
   caption.style.fontSize = size + "px";
   if (caption.scrollWidth > width * 0.88)
     caption.style.fontSize = (size * width * 0.88) / caption.scrollWidth + "px";
+  if (preset === "Meme") {
+    caption.style.fontSize = width * 0.0565 + "px";
+    let px = width * 0.0565;
+    while (px > 5 && caption.scrollHeight > px * 2.9) {
+      px -= 0.5;
+      caption.style.fontSize = px + "px";
+    }
+  }
   const index = cue ? visible().indexOf(cue) : -1;
   Array.from($("lines").children).forEach((row, i) =>
     row.classList.toggle("current", i === index),
@@ -539,7 +757,10 @@ new ResizeObserver(() => {
   if (!$("edit").hidden) sub();
 }).observe($("stage"));
 $("start").onchange = $("end").onchange = trim;
-$("focus").oninput = refresh;
+$("focus").oninput = () => {
+  input("framing").value = "Manual";
+  refresh();
+};
 $("focus").onchange = saveDraft;
 $("seek").oninput = () => {
   video.currentTime = input("seek").valueAsNumber;
@@ -548,6 +769,7 @@ function editData() {
   return {
     start: startAt(),
     end: endAt(),
+    ...finishSettings(),
     focus: input("focus").valueAsNumber,
     ratio: settings.ratio,
     style: settings.style,
@@ -616,11 +838,31 @@ $("export").onclick = async () => {
       "POST",
       JSON.stringify(body),
     );
-    await wait(id);
+    const report = await wait(id);
     message(
-      "Your clip is ready",
-      "Saved in Projects. Download a copy to share it.",
+      report?.warnings.length ? "Review your clip" : "Your clip is ready",
+      report
+        ? [
+            report.resolution,
+            report.duration + "s",
+            report.layout,
+            report.style === report.layout ? "Square on black" : report.style,
+            report.removed + "s trimmed",
+          ].join(" · ")
+        : "Saved in Projects.",
     );
+    if (report)
+      for (const warning of report.warnings) {
+        const p = document.createElement("p");
+        p.textContent = warning;
+        $("message").append(p);
+      }
+    const rendered = document.createElement("video");
+    rendered.controls = true;
+    rendered.playsInline = true;
+    rendered.src =
+      "/api/projects/" + project.id + "/export/" + id + "?preview=true";
+    $("message").append(rendered);
     $("message").append(link(project.id, id, "Download MP4"));
   } catch (e) {
     fail(e);

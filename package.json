@@ -13,7 +13,7 @@
   "type": "module",
   "scripts": {
     "setup": "python3.12 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && sh build_vision.sh",
     "start": ".venv/bin/python -m uvicorn studio:app --host 127.0.0.1 --port 5180",
     "dev": "npm run build && npm start",
     "test": ".venv/bin/python -m unittest"

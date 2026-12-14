@@ -1,15 +1,15 @@
 """Speech segmentation, moment selection, and video rendering."""
 
-from pathlib import Path
 from functools import lru_cache
-import io
+import speech, sys, os
+from editorial import rank as moments
 import json
 import math
 import subprocess
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
+import io
 
 SIZES = {"9:16": (1080, 1920), "1:1": (1080, 1080), "16:9": (1920, 1080)}
-FONT = "node_modules/@fontsource/anton/files/anton-latin-400-normal.woff2"
 FF = [
     "ffmpeg",
     "-nostdin",
@@ -69,7 +69,7 @@ def model():
 def transcribe(path, length, update):
     update("Loading English speech model")
     recognizer = model()
-    lines = []
+    records, centers = [], []
     for offset in range(0, math.ceil(length), 300):
         import numpy as np
 
@@ -102,178 +102,195 @@ def transcribe(path, length, update):
             vad_filter=True,
             condition_on_previous_text=False,
         )
+        words = []
         for seg in segments:
             update(f"Transcribing · {int(100*(offset+seg.start)/length)}%")
-            group = []
-            for word in seg.words or []:
-                if group and (
-                    len(group) >= 4
-                    or word.start - group[-1].end > 0.6
-                    or len("".join(w.word for w in group)) + len(word.word) > 24
-                ):
-                    cue(lines, group, offset, length)
-                    group = []
-                group.append(word)
-            if group:
-                cue(lines, group, offset, length)
-    return lines
-
-
-def cue(lines, words, offset, length):
-    start = round(offset + words[0].start, 2)
-    end = round(min(length, offset + words[-1].end), 2)
-    text = "".join(w.word for w in words).strip()
-    if start < end and text:
-        lines.append(dict(start=start, end=end, text=text))
-
-
-def moments(lines, length, target):
-    """Prefer dense, self-contained passages with a question or a strong opener."""
-    candidates = []
-    for i, c in enumerate(lines):
-        if (
-            i
-            and lines[i - 1]["text"][-1] not in ".!?"
-            and c["start"] - lines[i - 1]["end"] < 0.55
-            and i % 5
-        ):
-            continue
-        group = []
-        for j in range(i, len(lines)):
-            line = lines[j]
-            if line["end"] - c["start"] > target * 1.24 and group:
-                break
-            group.append(line)
-            if line["end"] - c["start"] >= target * 0.76 and line["text"][-1] in ".!?":
-                break
-        end = group[-1]["end"]
-        duration = end - c["start"]
-        opener = " ".join(g["text"] for g in group[:3]).lower()
-        score = sum(g["end"] - g["start"] for g in group) / max(duration, 1)
-        score += 0.28 * any(
-            k in opener
-            for k in ["why", "how", "secret", "mistake", "?", "what", "never", "best"]
+            words.extend(seg.words or [])
+        records.extend(
+            speech.evidence(
+                words, np.frombuffer(raw, dtype=np.float32), offset, length, centers
+            )
         )
-        score += (
-            0.18 * (group[-1]["text"][-1] in ".!?") - abs(duration - target) / target
-        )
-        candidates.append((score, max(0, c["start"] - 0.1), min(length, end + 0.18)))
-    selected = []
-    for _, start, end in sorted(candidates, reverse=True):
-        if end - start < min(length, target) * 0.45:
-            continue
-        if any(min(end, b) - max(start, a) > 1 for a, b in selected):
-            continue
-        selected.append((start, end))
-        if len(selected) == 8:
-            break
-    if not selected:
-        selected = [
-            (i, min(length, i + target)) for i in range(0, math.ceil(length), target)
-        ][:8]
-    return [dict(start=round(a, 2), end=round(b, 2)) for a, b in selected]
+    return speech.suggestions(speech.cues(records))
 
 
 def caption_image(text, width, height, style):
-    im = Image.new("RGBA", (width, height))
-    if text:
-        draw = ImageDraw.Draw(im)
-        text = " ".join(text.upper().split())
-        size = int(min(width * 0.092, height * 0.075))
-        while True:
-            font = ImageFont.truetype(FONT, size)
-            if font.getlength(text) < width * 0.88 or size <= 10:
-                break
-            size -= 3
-        draw.text(
-            (width // 2, height // 2),
-            text,
-            font=font,
-            anchor="mm",
-            fill={"Gold": "#ffdb3d", "Bold": "white", "Mint": "#66ffc2"}[style],
-            stroke_width=max(2, size // 15),
-            stroke_fill="black",
-        )
+    from finishing import artwork
+
+    im = Image.open(io.BytesIO(artwork(width, height, style, text)))
     output = io.BytesIO()
-    im.crop((0, height // 2 - 96, width, height // 2 + 96)).save(
-        output, format="PNG", compress_level=1
-    )
+    im.crop((0, 12, width, 204)).save(output, format="PNG")
     return output.getvalue()
 
 
-def render(path, out, edit, track=None):
+@lru_cache(maxsize=1)
+def hardware_available():
+    if sys.platform != "darwin" or os.environ.get("CLIPFORGE_CPU") == "1":
+        return False
+    return (
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=s=1080x1920:d=0.1",
+                "-c:v",
+                "h264_videotoolbox",
+                "-allow_sw",
+                "0",
+                "-b:v",
+                "14M",
+                "-f",
+                "null",
+                "-",
+            ],
+            stderr=subprocess.DEVNULL,
+        ).returncode
+        == 0
+    )
+
+
+def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=None):
+    from fractions import Fraction
+    import framing, finishing
+    from editorial import terms
+
     w, h = SIZES[edit.ratio]
     length = edit.end - edit.start
-    crop = f"scale={w}:{h}:force_original_aspect_ratio=increase:reset_sar=1,crop={w}:{h}:(iw-ow)*{edit.focus/100}:(ih-oh)/2,setsar=1,fps=30"
-    cmd = [*FF, "-ss", str(edit.start), "-i", path]
+    if analysis is None:
+        aspect, fps, audio = framing.stream_info(path)
+        analysis = dict(aspect=aspect, fps=fps, audio=audio, frames=[])
+    clip = clip or {}
+    profile = clip.get("category", "General")
+    style = clip.get("style", "Viral") if edit.style == "Auto" else edit.style
+    graph, zone, report = framing.camera(analysis, edit, w, h, profile)
+    rate = analysis["fps"]
+    fps = float(Fraction(rate))
+    cuts = finishing.pauses(source_lines or [], edit, profile, fps)
+    duration = length - sum(b - a for a, b in cuts)
+    report.update(
+        removed=round(length - duration, 2), style=style, zone=round(zone * 100)
+    )
+    if (
+        clip.get("manual")
+        or not clip
+        or abs(edit.start - clip["start"]) > 0.2
+        or abs(edit.end - clip["end"]) > 0.3
+    ):
+        report["warnings"].append(
+            "Manual range. Check opening, conclusion and context."
+        )
+    if any(c.start < edit.start - 0.15 or c.end > edit.end + 0.15 for c in edit.lines):
+        report["warnings"].append(
+            "A caption crosses a trim point. Check first and last words."
+        )
+    if any(w.confidence < 0.55 for c in edit.lines for w in c.words) and not (
+        edit.style == "Meme" and edit.meme.strip()
+    ):
+        report["warnings"].append(
+            "Low-confidence words. Verify spelling, names and numbers."
+        )
+    if any(c.end - c.start < 0.12 or len(c.text) > 46 for c in edit.lines):
+        report["warnings"].append("Check short or crowded captions for readability.")
+    if any(x.end > y.start + 0.04 for x, y in zip(edit.lines, edit.lines[1:])):
+        report["warnings"].append("Overlapping captions require review.")
+    fixed = style == "Meme" and bool(edit.meme.strip())
+    if edit.style != "Off" and not edit.lines and not fixed:
+        report["warnings"].append("No captions in this range.")
+    cmd = [*FF, "-ss", str(edit.start), "-t", str(length), "-i", path]
     if track:
         cmd += ["-i", track]
-    burn = edit.style != "Off" and edit.lines
+    burn = style != "Off" and (bool(edit.lines) or fixed)
+    filters = [f"[0:v:0]setpts=PTS-STARTPTS,fps={rate},{graph},setsar=1[base]"]
+    video = "base"
     if burn:
         cmd += [
             "-f",
             "image2pipe",
             "-framerate",
-            "10",
+            "24",
             "-vcodec",
             "png",
             "-i",
             "pipe:0",
-            "-filter_complex",
-            f"[0:v]{crop}[v];[v][{2 if track else 1}:v]overlay=0:H*0.74-96:shortest=1[out]",
-            "-map",
-            "[out]",
         ]
-    else:
-        cmd += ["-vf", crop, "-map", "0:v:0"]
-    cmd += [
-        "-map",
-        "1:a:0" if track else "0:a:0?",
-        "-t",
-        str(length),
-        "-c:v",
-        "libx264",
-        "-threads",
-        "4",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "20",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "aac",
-        "-movflags",
-        "+faststart",
-        out,
-    ]
-    if not burn:
-        subprocess.run(cmd, check=True)
-        return
-    lines = sorted(edit.lines, key=lambda c: c.start)
-    with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
-        try:
-            previous = None
-            index = 0
-            for frame in range(math.ceil(length * 10) + 2):
-                time = edit.start + frame / 10
-                while index < len(lines) and lines[index].end <= time:
-                    index += 1
-                text = (
-                    lines[index].text
-                    if index < len(lines) and lines[index].start <= time
-                    else ""
-                )
-                if text != previous:
-                    data = caption_image(text, w, h, edit.style)
-                    previous = text
-                proc.stdin.write(data)
-        except BrokenPipeError:
-            pass
-        finally:
-            try:
-                proc.stdin.close()
-            except BrokenPipeError:
-                pass
-        if proc.wait():
-            raise ValueError("Encoding failed")
+        filters.append(
+            f"[base][{2 if track else 1}:v]overlay=0:H*{zone}-{finishing.STRIP//2}[subbed]"
+        )
+        video = "subbed"
+    if cuts:
+        expr = "+".join(f"gte(t,{a})*lt(t,{b})" for a, b in cuts)
+        filters.append(f"[{video}]select='not({expr})',setpts=N/({rate}*TB)[cut]")
+        video = "cut"
+    audio = bool(track) or analysis["audio"]
+    if audio:
+        filters.append(
+            finishing.audio_graph(1 if track else 0, length, cuts, edit.enhance)
+        )
+    cmd += ["-filter_complex", ";".join(filters), "-map", f"[{video}]"]
+    if audio:
+        cmd += ["-map", "[sound]", "-c:a", "aac", "-b:a", "192k"]
+
+    def encode(hardware):
+        codec = (
+            [
+                "-c:v",
+                "h264_videotoolbox",
+                "-allow_sw",
+                "0",
+                "-b:v",
+                "22M" if fps > 36 else "14M",
+            ]
+            if hardware
+            else [
+                "-c:v",
+                "libx264",
+                "-threads",
+                "4",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "17",
+            ]
+        )
+        report["encoder"] = codec[1]
+        command = cmd + [
+            "-t",
+            str(duration),
+            *codec,
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            out,
+        ]
+        if not burn:
+            subprocess.run(command, check=True)
+        else:
+            topics = terms(clip.get("hook", "")) & terms(clip.get("takeaway", ""))
+            with subprocess.Popen(command, stdin=subprocess.PIPE) as proc:
+                try:
+                    for data in finishing.captions(edit, w, h, style, topics):
+                        proc.stdin.write(data)
+                except BrokenPipeError:
+                    pass
+                finally:
+                    try:
+                        proc.stdin.close()
+                    except BrokenPipeError:
+                        pass
+                if proc.wait():
+                    raise ValueError("Encoding failed")
+
+    hardware = hardware_available()
+    try:
+        encode(hardware)
+        return finishing.validate(out, w, h, duration, audio, report)
+    except (subprocess.CalledProcessError, ValueError):
+        if not hardware:
+            raise
+        encode(False)
+    return finishing.validate(out, w, h, duration, audio, report)

@@ -860,3 +860,115 @@ video {
     min-height: 40px;
   }
 }
+#message video {
+  max-height: 36vh;
+  background: black;
+  object-fit: contain;
+  margin: 12px auto 0;
+}
+#sub.clean {
+  font-family: "Inter Variable", sans-serif;
+  font-weight: 670;
+  background: #000a;
+  text-transform: none;
+  border-radius: 6px;
+  padding: 0.18em 0.4em;
+  -webkit-text-stroke: 0;
+}
+#moments {
+  margin-bottom: 8px;
+}
+#moments button {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.45;
+  justify-content: flex-start;
+}
+.selectors details,
+#versions {
+  display: block;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.selectors summary {
+  color: #ffae92;
+  cursor: pointer;
+}
+.selectors details p {
+  font-size: 12px;
+  margin: 7px 0;
+}
+.selectors select {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  border-radius: 7px;
+  border: 1px solid #343437;
+  padding: 8px;
+  margin-top: 5px;
+  background: #202026;
+}
+.selectors details label {
+  display: block;
+  margin: 14px 0;
+}
+.selectors input[type="checkbox"] {
+  width: auto;
+  vertical-align: middle;
+}
+.previewLabel {
+  position: absolute;
+  top: 9px;
+  font-size: 11px;
+  color: #bbb;
+  z-index: 1;
+  background: #09090cba;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+#memePanel {
+  display: grid;
+  gap: 7px;
+  margin-top: 15px;
+  font-size: 14px;
+  color: white;
+}
+#memePanel small {
+  color: var(--muted);
+  line-height: 1.5;
+}
+#meme {
+  resize: vertical;
+  background: #24242a;
+  color: white;
+  padding: 10px;
+  font: inherit;
+  border-radius: 8px;
+  border: 1px solid #42424c;
+  width: 100%;
+}
+#stage.meme {
+  background: black;
+}
+#stage.meme video {
+  height: 56.25%;
+  position: absolute;
+  top: 21.875%;
+}
+#stage.meme #sub {
+  left: 46.8%;
+  width: 81%;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-transform: none;
+  text-align: center;
+  font-family: "Inter Variable", sans-serif;
+  font-weight: 740;
+  line-height: 1.35;
+  text-wrap: balance;
+  -webkit-text-stroke: 0.165em black;
+  paint-order: stroke fill;
+}
+#sub:empty {
+  display: none;
+}

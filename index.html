@@ -120,6 +120,16 @@
           <div class="panel selectors">
             <h3>Suggested clips</h3>
             <div id="moments"></div>
+            <details id="story">
+              <summary>Why this cut?</summary>
+              <div id="storyBody"></div>
+            </details>
+            <label id="versions"
+              >Cut variation<select
+                id="version"
+                aria-label="Cut variation"
+              ></select
+            ></label>
             <h3>Trim in seconds</h3>
             <div class="times">
               <label
@@ -132,11 +142,60 @@
                 >End<input id="end" type="number" min="0" step=".1"
               /></label>
             </div>
+            <label id="memePanel" hidden
+              >Meme text
+              <textarea
+                id="meme"
+                rows="2"
+                maxlength="100"
+                placeholder="Type a joke, or leave blank for timed captions"
+              ></textarea>
+              <small
+                >Use a line break to split the text. Add emoji with Control +
+                Command + Space.</small
+              >
+            </label>
+            <label id="memeY" hidden
+              >Vertical crop for portrait videos<input
+                type="range"
+                id="vertical"
+                min="0"
+                max="100"
+                value="25"
+            /></label>
             <div id="custom" class="options"></div>
             <p id="voiceNote" hidden>
               Press play to preview. Narration reads your captions and replaces
               all original sound.
             </p>
+            <details id="finish">
+              <summary>Finishing controls</summary>
+              <label
+                >Framing<select id="framing">
+                  <option value="Auto">Auto · follow or fit</option>
+                  <option value="Manual">Manual crop</option>
+                  <option value="Follow">Follow subject</option>
+                  <option value="Duo">Two speakers · stacked</option>
+                  <option value="Wide">Full view</option>
+                </select></label
+              >
+              <label
+                >Caption height<select id="zone">
+                  <option value="68">Lower · 68%</option>
+                  <option value="60">Raised · 60%</option>
+                  <option value="46">Center · 46%</option>
+                  <option value="74">Low · 74%</option>
+                </select></label
+              >
+              <label
+                ><input id="tighten" type="checkbox" checked /> Shorten long
+                pauses</label
+              >
+              <label
+                ><input id="enhance" type="checkbox" checked /> Enhance
+                dialogue</label
+              >
+            </details>
             <label
               >Horizontal framing<input
                 type="range"
@@ -147,6 +206,9 @@
             /></label>
           </div>
           <div class="panel screen">
+            <span class="previewLabel"
+              >Source preview · finishing applied on export</span
+            >
             <div id="stage">
               <video playsinline preload="auto" id="video"></video>
               <div id="sub"></div>

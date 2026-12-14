@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
-import engine, media
+import engine, media, framing
 from fastapi.responses import Response
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -26,7 +26,17 @@ async def local(request: Request, call_next):
     return await call_next(request)
 
 
+class Word(BaseModel):
+    start: float
+    end: float
+    text: str
+    confidence: float = 1
+
+
 class Line(BaseModel):
+    speaker: int | None = None
+    words: list[Word] = Field(default_factory=list, max_length=100)
+
     start: float = Field(ge=0, le=7201)
     end: float = Field(gt=0, le=7201)
     text: str = Field(max_length=80)
@@ -37,7 +47,25 @@ class Edit(BaseModel):
     end: float = Field(gt=0)
     focus: int = Field(ge=0, le=100)
     ratio: Literal["9:16", "16:9", "1:1"]
-    style: Literal["Bold", "Mint", "Gold", "Off"]
+    vertical: int = Field(default=25, ge=0, le=100)
+    meme: str = Field(default="", max_length=100)
+    style: Literal[
+        "Meme",
+        "Auto",
+        "Viral",
+        "Premium",
+        "Cinematic",
+        "Dynamic",
+        "Educational",
+        "Bold",
+        "Mint",
+        "Gold",
+        "Off",
+    ]
+    framing: Literal["Auto", "Manual", "Follow", "Wide", "Duo"] = "Auto"
+    zone: int = Field(default=68, ge=35, le=76)
+    tighten: bool = True
+    enhance: bool = True
     voice: media.Voice = "Original"
     lines: list[Line] = Field(max_length=600)
 
@@ -138,7 +166,13 @@ def analyze(folder, name, target, url=None):
                 check=True,
             )
         lines = engine.transcribe(path, length, update) if audio else []
-        clips = engine.moments(lines, length, target)
+        analysis = framing.scan(path, length, update)
+        (folder / "camera.json").write_text(json.dumps(analysis))
+        update("Comparing stories and reviewing context")
+        clips = engine.moments(lines, length, target, framing.quality_index(analysis))
+        if not lines:
+            for clip in clips:
+                clip.update(manual=True, title="Manual review")
         save(
             folder,
             dict(
@@ -253,12 +287,13 @@ def preview(id: uuid.UUID):
 
 
 @app.get("/api/projects/{id}/export/{key}")
-def download(id: uuid.UUID, key: uuid.UUID):
+def download(id: uuid.UUID, key: uuid.UUID, preview: bool = False):
     folder = root / id.hex
     if key.hex not in load(folder)["exports"]:
         raise HTTPException(404)
     return FileResponse(
-        folder / (key.hex + ".mp4"), filename="ClipForge-" + key.hex[:6] + ".mp4"
+        folder / (key.hex + ".mp4"),
+        filename=None if preview else "ClipForge-" + key.hex[:6] + ".mp4",
     )
 
 
@@ -283,14 +318,49 @@ def export(folder, key, edit):
             jobs[key] = {"status": "Generating " + edit.voice + " narration"}
             track.write_bytes(media.narration(edit))
         jobs[key] = {"status": "Rendering your clip"}
-        engine.render(
-            folder / "original", path, edit, track if track.exists() else None
+        project = load(folder)
+        cache = folder / "camera.json"
+        if not cache.exists():
+            analysis = framing.scan(
+                folder / "original",
+                project["duration"],
+                lambda msg: jobs.update({key: {"status": msg}}),
+            )
+            cache.write_text(json.dumps(analysis))
+        else:
+            analysis = json.loads(cache.read_text())
+        clip = max(
+            project["clips"],
+            key=lambda c: min(c["end"], edit.end) - max(c["start"], edit.start),
+            default=None,
         )
+        if clip and (clip["end"] <= edit.start or clip["start"] >= edit.end):
+            clip = None
+        report = engine.render(
+            folder / "original",
+            path,
+            edit,
+            track if track.exists() else None,
+            analysis,
+            project["lines"],
+            clip,
+        )
+        if any(
+            min(e["end"], edit.end) - max(e["start"], edit.start)
+            > 0.85 * min(e["end"] - e["start"], edit.end - edit.start)
+            for e in project.get("reports", {}).values()
+            if "start" in e
+        ):
+            report["warnings"].append(
+                "This range overlaps a previous export. Compare versions before sharing."
+            )
+        report.update(start=edit.start, end=edit.end)
         with lock:
             data = load(folder)
+            data.setdefault("reports", {})[key] = report
             data["exports"].append(key)
             save(folder, data)
-        jobs[key] = {"done": True}
+        jobs[key] = {"done": True, "report": report}
     except media.MediaError as e:
         jobs[key] = {"error": str(e)}
     except Exception:
@@ -308,6 +378,8 @@ def create_export(id: uuid.UUID, edit: Edit):
     folder = root / id.hex
     with lock:
         data = load(folder)
+        if edit.style == "Meme" and edit.ratio != "9:16":
+            raise HTTPException(400, "Meme uses a vertical 9:16 canvas.")
         if (
             not 0.25 <= edit.end - edit.start <= 120
             or edit.end > data["duration"]

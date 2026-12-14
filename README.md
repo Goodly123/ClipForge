@@ -34,13 +34,30 @@ Under **Voice type**, keep the original audio or choose Samantha, Daniel, Karen,
 
 If upgrading from an earlier clone, stop the previous server, run `npm run setup` to install the new Python dependency and run `npm run dev` to rebuild and start the app.
 
+## Upgraded editor
+
+Start with a new import to get word timing, selection scores and automatic profiles. Older projects still open, retain their original cuts, and get a camera scan on first export. Reimport the original if you want it ranked again.
+
+1. Choose **Auto · by content** or a caption preset. For a screenshot-style layout choose **Meme · square on black**. This switches the project to 9:16. Type a fixed line or two in **Meme text** after import, or leave it empty to show timed captions. Use Control + Command + Space for emoji. Use the framing slider for landscape inputs and vertical crop for portrait inputs. Switching the aspect ratio away from 9:16 restores Auto.
+2. Check **Why this cut?** for the original suggestion's category, hook, closing thought, strengths, concerns and eight component scores. Treat “Manual review” as an editable starting point. No score predicts views.
+3. Choose a **Cut variation** if available. The recommended cut and any shorter opening keep the original word order. Style alternatives change the presentation. Only the current version renders.
+4. Hover over **Verify** to see uncertain words and occasional alternate spellings. Double-check all names, numbers and quotes. Voice numbers estimate turns within this recording. They can change for the same person.
+5. Look under **Finishing controls** for automatic framing, a fixed crop, tracking, portrait split, full view, caption positioning, dialogue processing and pause shortening. Moving the horizontal slider selects manual framing. The source player shows an approximation. Watch the actual MP4 in the export dialog for final framing, cuts, typography and audio.
+6. Review any warnings before downloading. A finished render is saved to Projects. A hard decode or stream validation failure blocks that render.
+
+The build uses Swift command line tools for on-device Vision and Natural Language on macOS. Without native analysis the editor uses lexical scoring and stable full-view framing. The first native build may take longer. No new paid service or API key is required.
+
+**Optional local second opinion.** With Ollama already serving the installed `llama3.2:3b` model on localhost, run `CLIPFORGE_REVIEW=1 npm run dev`. This sends the transcript only to the local Ollama process. It can reject shortlisted cuts but cannot rewrite speech or move boundaries. Long prompts above 15,500 characters or an unavailable model use the normal selection path. Set `CLIPFORGE_CPU=1` to disable VideoToolbox.
+
+See [engine notes and measured results](ENGINE.md) for the benchmark, fallbacks and test coverage.
+
 ## Workflow
 
 - Set a target of 15, 30 or 60 seconds. Import a local video up to 4 GB and two hours.
-- [The engine](engine.py) decodes audio in five-minute windows and uses faster-whisper for English word timestamps. A heuristic ranks passages by speech density, openers, sentence endings and proximity to the target. Review the suggestions for context. Silent footage gets consecutive time ranges.
-- Adjust start and end times in seconds for clips up to two minutes. The framing slider moves the crop horizontally. Framing is manual and fixed for the clip.
+- [The engine](engine.py) decodes audio in five-minute windows and uses faster-whisper for English word timestamps. The selector ranks contiguous excerpts across the transcript and removes temporal and topical duplicates. Review the suggestions for context. Silent footage gets consecutive time ranges.
+- Adjust start and end times in seconds for clips up to two minutes. The framing slider remains available for manual crops.
 - Click a caption time to seek, edit the text, or add a caption in a gap. Preview inside the editor. Choose a caption color or switch captions off.
-- Export H.264 MP4 with AAC when audio exists. The portrait, square and landscape sizes are 1080×1920, 1080×1080 and 1920×1080. Caption timing is quantized to tenths of a second during rendering.
+- Export H.264 MP4 with AAC when audio exists. The portrait, square and landscape sizes are 1080×1920, 1080×1080 and 1920×1080. Caption overlays sample the source timeline at 24 Hz before any pause cuts.
 
 ## Data and scope
 
