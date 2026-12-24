@@ -31,6 +31,76 @@ export function initQueue(
     timer = 0,
     autoOpen: Upload | undefined;
   let offline = false;
+  // Already running servers keep their worker and expose only individual job status.
+  // A local handoff file contains IDs only and is ignored by upgraded servers.
+  let handoffKey = "";
+  let legacy = false;
+  let probeAt = 0;
+  let inherited: string[] | undefined;
+  const saved = "clipforge:pending";
+  function persist() {
+    if (legacy)
+      localStorage.setItem(
+        saved,
+        JSON.stringify(
+          remote.map(({ id, name, kind }) => ({ id, name, kind })),
+        ),
+      );
+  }
+  async function readQueue(): Promise<Job[]> {
+    if (!legacy || Date.now() >= probeAt) {
+      const response = await fetch("/api/queue", { cache: "no-store" });
+      if (response.ok) {
+        legacy = false;
+        localStorage.removeItem(saved);
+        return response.json();
+      }
+      if (response.status !== 404) throw new Error("Server unavailable");
+      legacy = true;
+      probeAt = Date.now() + 60000;
+    }
+    if (!inherited) {
+      const handoff = await fetch("/pending.json", { cache: "no-store" });
+      inherited = handoff.ok ? await handoff.json() : [];
+    }
+    const ids = inherited ?? [];
+    const key = saved + ":" + ids[0];
+    handoffKey = key;
+    const entries = new Map<string, Job>();
+    if (!localStorage.getItem(key)) {
+      ids.forEach((id, i) =>
+        entries.set(id, {
+          id,
+          project: id,
+          name: "Existing video " + (i + 1),
+          kind: "Import",
+        }),
+      );
+    }
+    for (const item of [
+      ...JSON.parse(localStorage.getItem(saved) || "[]"),
+      ...remote,
+    ]) {
+      if (/^[0-9a-f]{32}$/.test(item.id))
+        entries.set(item.id, { ...item, project: item.id });
+    }
+    const list = await Promise.all(
+      [...entries.values()].map(async (entry) => {
+        if (done(entry)) return entry;
+        const state = await api("jobs/" + entry.id);
+        return { ...entry, position: undefined, status: undefined, ...state };
+      }),
+    );
+    if (list.some((j) => j.done && j.name.startsWith("Existing video "))) {
+      const projects: { id: string; name: string }[] = await api("projects");
+      for (const j of list)
+        if (j.done)
+          j.name = projects.find((p) => p.id === j.project)?.name ?? j.name;
+    }
+    let n = 0;
+    for (const j of list) if (j.status === "Queued") j.position = ++n;
+    return list;
+  }
   function jobs() {
     const list = [
       ...remote,
@@ -122,7 +192,7 @@ export function initQueue(
       }
       if (j.error) action("Dismiss", () => remove(j));
       if (
-        (j.position && j.kind !== "Export") ||
+        (!legacy && j.position && j.kind !== "Export") ||
         j.status === "Waiting to upload"
       )
         action("Cancel", () => remove(j));
@@ -135,10 +205,11 @@ export function initQueue(
   }
   async function remove(j: Job) {
     try {
-      if (j.project) await api("queue/" + j.id, "DELETE");
+      if (j.project && !legacy) await api("queue/" + j.id, "DELETE");
       revision++;
       uploads.delete(j.id);
       remote = remote.filter((x) => x.id !== j.id);
+      persist();
       render();
       return true;
     } catch (e) {
@@ -150,10 +221,15 @@ export function initQueue(
     clearTimeout(timer);
     const token = ++revision;
     try {
-      const result: Job[] = await api("queue");
+      const result = await readQueue();
       if (token !== revision) return;
       remote = result;
-      if (offline) el("queueNotice").textContent = "";
+      if (legacy) {
+        persist();
+        localStorage.setItem(handoffKey, "1");
+        el("queueNotice").textContent =
+          "Existing server · Cancellation unavailable for submitted jobs. Let this batch finish before restarting.";
+      } else if (offline || handoffKey) el("queueNotice").textContent = "";
       offline = false;
       for (const [id, u] of uploads) {
         if (!u.job.project) continue;
@@ -173,9 +249,13 @@ export function initQueue(
       clearTimeout(timer);
       timer = window.setTimeout(
         refresh,
-        !el("queueView").hidden || remote.some((j) => !done(j)) || uploads.size
-          ? 1000
-          : 6000,
+        legacy
+          ? 3000
+          : !el("queueView").hidden ||
+              remote.some((j) => !done(j)) ||
+              uploads.size
+            ? 1000
+            : 6000,
       );
     }
   }
@@ -238,6 +318,7 @@ export function initQueue(
           revision++;
           remote = remote.filter((j) => j.id !== id);
           remote.push(job);
+          persist();
           try {
             localStorage.setItem("import:" + id, JSON.stringify(next.settings));
           } catch {}
