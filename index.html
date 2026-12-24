@@ -120,6 +120,7 @@
         </div>
         <div class="editor">
           <div class="panel selectors">
+            <button id="findMoment">Find a moment <span>⌕</span></button>
             <h3>Suggested clips</h3>
             <div id="moments"></div>
             <details id="story">
@@ -204,15 +205,25 @@
             /></label>
           </div>
           <div class="panel screen">
-            <span class="previewLabel"
-              >Source preview · finishing applied on export</span
-            >
+            <div class="reviewTools">
+              <button id="testHook">▶ First 3s</button
+              ><button
+                id="showGuides"
+                aria-pressed="false"
+                title="Approximate clearance for social app controls, preview only"
+              >
+                Safe area</button
+              ><button id="hookEditor">Edit hook</button>
+            </div>
             <div id="stage">
               <video playsinline preload="auto" id="video"></video>
               <canvas id="art"></canvas>
               <div id="sub"></div>
+              <img id="headingArt" hidden alt="" />
+              <div id="guides" hidden><span>Keep text inside</span></div>
             </div>
             <div class="transport">
+              <div id="cutBar"></div>
               <button id="play" aria-label="Play or pause">
                 <i data-lucide="play"></i></button
               ><input
@@ -243,11 +254,91 @@
                 ><button id="useLook">Apply saved</button>
               </div>
             </details>
+            <div id="cutStatus">
+              <span id="kept"></span><button id="restore">Restore all</button>
+            </div>
             <div id="lines"></div>
           </div>
         </div>
       </section>
     </main>
+    <dialog id="finder" class="lab">
+      <div class="title">
+        <h2>Find a moment</h2>
+        <button aria-label="Close search" id="closeFinder">×</button>
+      </div>
+      <p>
+        Search the full transcript. Select a result to make a new cut starting
+        at that sentence.
+      </p>
+      <input
+        id="searchText"
+        type="search"
+        placeholder="Search words across the recording"
+        aria-label="Search transcript"
+      />
+      <div class="duo">
+        <label
+          >Look for<select id="signal">
+            <option>All speech</option>
+            <option>Questions</option>
+            <option>Numbers</option>
+            <option>Contrast</option>
+          </select></label
+        ><label
+          >Target length<select id="window">
+            <option value="15">15 seconds</option>
+            <option value="30" selected>30 seconds</option>
+            <option value="60">60 seconds</option>
+          </select></label
+        >
+      </div>
+      <p id="matchCount"></p>
+      <div id="matches"></div>
+    </dialog>
+    <dialog id="hookLab" class="lab">
+      <div class="title">
+        <h2>Opening hook</h2>
+        <button aria-label="Done" id="closeHook">Done</button>
+      </div>
+      <p>
+        Try two headlines over the same opening. The selected version appears in
+        the MP4. Leave it blank to use footage alone.
+      </p>
+      <div class="duo">
+        <button id="hookA">Version A</button
+        ><button id="hookB">Version B</button>
+      </div>
+      <textarea
+        rows="2"
+        maxlength="100"
+        id="hookText"
+        aria-label="Opening headline"
+        placeholder="What makes this worth watching?"
+      ></textarea>
+      <div class="duo">
+        <label
+          >Card<select id="theme">
+            <option>Paper</option>
+            <option>Yellow</option>
+            <option>Dark</option>
+          </select></label
+        ><label
+          >Show for<select id="hold">
+            <option value="1">1 second</option>
+            <option value="2">2 seconds</option>
+            <option value="3">3 seconds</option>
+            <option value="4">4 seconds</option>
+            <option value="6">6 seconds</option>
+          </select></label
+        >
+      </div>
+      <p id="openingNote"></p>
+      <button class="primary" id="audition">▶ Preview opening</button>
+      <button id="both">Export both versions</button>
+      <p id="pickLabel">Use a line from this cut</p>
+      <div id="picks"></div>
+    </dialog>
     <dialog id="social" aria-labelledby="socialheading">
       <div class="title">
         <h2 id="socialheading">

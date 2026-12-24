@@ -1209,3 +1209,181 @@ output {
   padding: 9px;
   width: 100%;
 }
+.screen {
+  padding-top: 52px;
+}
+.reviewTools {
+  position: absolute;
+  top: 10px;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  z-index: 1;
+}
+.reviewTools button,
+#findMoment,
+.lab button,
+#restore {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #26262c;
+  font-size: 13px;
+  justify-content: center;
+}
+.reviewTools button:hover,
+.lab button:hover,
+#findMoment:hover {
+  background: #37363e;
+}
+.reviewTools button[aria-pressed="true"],
+.lab button[aria-pressed="true"],
+#findMoment {
+  color: #ffab89;
+  background: #36241f;
+  box-shadow: inset 0 0 0 1px #71412e;
+}
+#findMoment {
+  width: 100%;
+  justify-content: space-between;
+  margin-bottom: 17px;
+}
+#findMoment span {
+  font-size: 20px;
+}
+#headingArt,
+#guides {
+  position: absolute;
+  pointer-events: none;
+}
+#headingArt {
+  top: 21.5%;
+  width: 100%;
+  left: 0;
+  transform: translateY(-50%);
+}
+#guides {
+  inset: 11% 15% 22% 6%;
+  border: 1px dashed #79ffd7;
+  box-shadow: 0 0 0 100vmax #090c1660;
+}
+#guides span {
+  position: absolute;
+  bottom: 0;
+  padding: 3px;
+  background: #091c19;
+  color: #79ffd7;
+  font-size: 10px;
+}
+#cutStatus {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+#restore,
+#lines .splice {
+  color: #ffb092;
+  padding: 4px 7px;
+  background: #39302e;
+  border-radius: 5px;
+}
+#lines .removed textarea {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+#lines footer button:first-child {
+  margin-right: auto;
+}
+#cutBar {
+  position: absolute;
+  height: 4px;
+  top: -8px;
+  left: 0;
+  right: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #323139;
+}
+#cutBar span {
+  background: #ff7950;
+  position: absolute;
+  height: 100%;
+}
+.lab {
+  width: min(94vw, 540px);
+  max-height: 89dvh;
+  padding: 24px;
+}
+.lab .title {
+  justify-content: space-between;
+  margin: 0;
+}
+.lab h2 {
+  font-size: 21px;
+}
+.lab p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 16px 0;
+  color: #b4b3be;
+}
+.lab input,
+.lab textarea,
+.lab select {
+  background: #101015;
+  border-radius: 8px;
+  border: 1px solid #37373e;
+  font: inherit;
+  padding: 10px;
+  width: 100%;
+  margin: 8px 0 12px;
+  color: white;
+}
+.lab button.primary {
+  background: var(--accent);
+  color: #130b05;
+  padding: 12px;
+  width: 100%;
+}
+#matches,
+#picks {
+  display: grid;
+  gap: 6px;
+  max-height: 40vh;
+  overflow: auto;
+}
+#matches button,
+#picks button {
+  text-align: left;
+  line-height: 1.5;
+  justify-content: flex-start;
+  padding: 12px;
+}
+#matches strong {
+  color: #ffae92;
+  white-space: nowrap;
+}
+@container (max-width:335px) {
+  .reviewTools button {
+    padding: 6px;
+    font-size: 11px;
+  }
+}
+#both {
+  width: 100%;
+  margin-top: 9px;
+  padding: 11px;
+}
+#both:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#message .duo > div {
+  min-width: 0;
+}
+#message .duo p {
+  font-size: 12px;
+}

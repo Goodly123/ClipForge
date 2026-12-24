@@ -42,7 +42,14 @@ class Line(BaseModel):
     text: str = Field(max_length=300)
 
 
+class Exclusion(BaseModel):
+    start: float = Field(ge=0, le=7201)
+    end: float = Field(gt=0, le=7201)
+
+
 class Edit(BaseModel):
+    exclude: list[Exclusion] = Field(default_factory=list, max_length=600)
+    opening: typography.Opening = Field(default_factory=typography.Opening)
     start: float = Field(ge=0)
     end: float = Field(gt=0)
     focus: int = Field(ge=0, le=100)
@@ -314,6 +321,7 @@ def delete(id: uuid.UUID):
 def export(folder, key, edit):
     path = folder / (key + ".mp4")
     track = folder / (key + ".wav")
+    result = {"error": "Export interrupted."}
     try:
         if edit.voice != "Original":
             jobs[key] = {"status": "Generating " + edit.voice + " narration"}
@@ -361,17 +369,18 @@ def export(folder, key, edit):
             data.setdefault("reports", {})[key] = report
             data["exports"].append(key)
             save(folder, data)
-        jobs[key] = {"done": True, "report": report}
+        result = {"done": True, "report": report}
     except media.MediaError as e:
-        jobs[key] = {"error": str(e)}
+        result = {"error": str(e)}
     except Exception:
         traceback.print_exc()
         path.unlink(missing_ok=True)
-        jobs[key] = {"error": "Export failed. Check FFmpeg and available disk space."}
+        result = {"error": "Export failed. Check FFmpeg and available disk space."}
     finally:
         track.unlink(missing_ok=True)
         with lock:
             active.discard(folder.name)
+            jobs[key] = result
 
 
 @app.post("/api/projects/{id}/export")
@@ -396,6 +405,15 @@ def create_export(id: uuid.UUID, edit: Edit):
         jobs[key] = {"status": "Queued"}
         pool.submit(export, folder, key, edit)
         return {"id": key}
+
+
+@app.post("/api/opening")
+def opening(heading: typography.Opening, ratio: Literal["9:16", "1:1", "16:9"]):
+    if not heading.text.strip():
+        raise HTTPException(400, "Add a headline.")
+    return Response(
+        typography.title_png(heading, *engine.SIZES[ratio]), media_type="image/png"
+    )
 
 
 @app.post("/api/layout")

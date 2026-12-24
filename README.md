@@ -83,3 +83,17 @@ See [engine notes and measured results](ENGINE.md) for the benchmark, fallbacks 
 ClipForge is a single-user localhost app. Keep the server bound to loopback and use trusted files. The [server](studio.py) stores media, transcripts and exports in the ignored `.projects/` directory. Browser storage holds draft edits, so reopen the same address in the same browser to continue. Use Projects to delete the local project copy. Your original file and downloaded MP4s are independent. Leave enough disk space for the imported copy, optional browser preview and exports.
 
 No paid API keys, hosted accounts, or billing are required. The built-in voice sample is for local testing. The studio artwork is AI-generated.
+
+## Find and test a stronger opening
+
+1. Open **Find a moment**. Search for words anywhere in a sentence, including across caption rows. Filter for questions, numbers or contrast words such as “instead”. Selecting a result adds a clip to the browser draft. The editor looks for a sentence ending within five seconds of the target duration. Check the ending manually if no nearby boundary exists.
+2. Use **Cut** beside a caption to skip that time range in the picture and sound. The orange marks show removed intervals on the source timeline. **Restore** brings footage back. **×** removes only the caption text. Transcript edits apply across the project, while footage cuts belong to the selected clip. Recheck context after every cut.
+3. Use **First 3s** to audition the opening. Turn on **Safe area** for an approximate preview of space occupied by social controls. The guide stays out of the export. App layouts vary. The preview skips manual cuts, while camera tracking, audio processing and automatic pause trims are finalized at export.
+4. In **Edit hook**, write two short headlines or pick a sentence from the cut. Choose a theme and duration for each version. Leave one blank to compare against the original footage. **Export both versions** saves two MP4s in Projects and opens a comparison. The regular export uses only the selected opening. A headline can change the meaning of a quote, so check it against the full recording.
+5. Compare the same audience and time window when reviewing results. Track how often viewers stayed, average view duration, percentage watched and shares. A pair of public posts is an informal comparison, since delivery and audience can differ. ClipForge does not post, collect platform analytics or predict views.
+
+### Research behind these controls
+
+- [YouTube Shorts discovery](https://support.google.com/youtube/answer/11914225?co=YOUTUBE._YTVideoType%3Dshorts&hl=en) describes viewer choice, time watched and satisfaction. The opening preview and reversible cuts help review where an idea starts and ends.
+- [TikTok creative guidance](https://ads.tiktok.com/resources/help/article/creative-best-practices?lang=en) recommends testing early hooks and keeping content clear of interface controls. This guidance is for advertising. The three-second check is an editing exercise, with no guarantee of organic reach.
+- [Descript transcript editing](https://help.descript.com/getting-started/edit-like-a-doc) inspired separate actions for removing words and cutting footage. [OpusClip moment discovery](https://help.opus.pro/docs/article/clip-anything-prompt-manual) inspired search beyond the ranked shortlist. ClipForge searches transcript text locally. It cannot identify unspoken visual events through this search.

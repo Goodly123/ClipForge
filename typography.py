@@ -250,3 +250,38 @@ def frames(edit, w, h, style, rate):
             png = paint(p, *key)
             previous = key
         yield png
+
+
+class Opening(BaseModel):
+    text: str = Field("", max_length=100)
+    seconds: float = Field(3, ge=1, le=6)
+    theme: Literal["Paper", "Yellow", "Dark"] = "Paper"
+
+
+def title_png(opening, width, height):
+    size, rows = layout(
+        opening.text.split(),
+        INTER,
+        3,
+        min(round(width * 0.066), round(height * 0.067)),
+        width,
+        "Center",
+    )
+    background = {"Paper": "#ffffff", "Yellow": "#ffda44", "Dark": "#111116"}[
+        opening.theme
+    ]
+    return paint(
+        dict(
+            width=width,
+            family="Inter",
+            box=background,
+            opacity=100,
+            color="white" if opening.theme == "Dark" else "#111116",
+            highlight="None",
+            stroke=0,
+        ),
+        dict(size=size, rows=rows),
+        -1,
+        0,
+        1,
+    )

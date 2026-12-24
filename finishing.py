@@ -183,14 +183,15 @@ def pauses(lines, edit, category, fps):
 
 def audio_graph(index, duration, cuts, enhance):
     pieces = list(zip([0] + [b for a, b in cuts], [a for a, b in cuts] + [duration]))
+    pieces = [(a, b) for a, b in pieces if b - a > 1e-6]
     segments = []
-    if cuts:
+    if len(pieces) > 1:
         segments.append(
             f"[{index}:a:0]asplit={len(pieces)}"
             + "".join(f"[a{i}]" for i in range(len(pieces)))
         )
     for i, (start, end) in enumerate(pieces):
-        label = f"a{i}" if cuts else f"{index}:a:0"
+        label = f"a{i}" if len(pieces) > 1 else f"{index}:a:0"
         segments.append(
             f"[{label}]atrim=start={start}:end={end},asetpts=PTS-STARTPTS,afade=in:d=0.006,afade=out:st={max(0,end-start-.008)}:d=0.008[part{i}]"
         )
@@ -271,3 +272,23 @@ def validate(path, w, h, duration, has_audio, report):
         if report["peak"] < -45:
             warnings.append("Audio is very quiet.")
     return report
+
+
+def merge_cuts(edit, pauses, fps):
+    """Convert source-time exclusions to frame-aligned offsets and union with silence."""
+    duration = edit.end - edit.start
+    ranges = list(pauses)
+    for cut in getattr(edit, "exclude", []):
+        a, b = [
+            max(0, min(duration, round((t - edit.start) * fps) / fps))
+            for t in (cut.start, cut.end)
+        ]
+        if b > a:
+            ranges.append((a, b))
+    result = []
+    for a, b in sorted(ranges):
+        if result and a <= result[-1][1]:
+            result[-1] = (result[-1][0], max(result[-1][1], b))
+        else:
+            result.append((a, b))
+    return result

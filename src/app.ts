@@ -1,4 +1,11 @@
 import {
+  elapsed,
+  exclusions,
+  findMoments,
+  sentences,
+  type Span,
+} from "./moments";
+import {
   initDesign,
   loadDesign,
   readDesign,
@@ -62,7 +69,12 @@ type Range = { start: number; end: number };
 type Word = Range & { text: string; confidence: number; suggestion?: string };
 type Line = Range & { text: string; words?: Word[]; speaker?: number };
 type Variant = Range & { label: string; score: number; style: string };
+type Opening = { text: string; theme: string; seconds: number };
 type Clip = Range & {
+  removed?: number[];
+  headlines?: Opening[];
+  version?: number;
+  found?: string;
   score?: number;
   category?: string;
   title?: string;
@@ -255,7 +267,10 @@ function message(title: string, description = "", progress = false) {
   $("close").hidden = progress;
   if (!modal.open) modal.showModal();
 }
-modal.onclose = () => $("message").querySelector("video")?.pause();
+modal.onclose = () =>
+  $("message")
+    .querySelectorAll("video")
+    .forEach((v) => v.pause());
 modal.oncancel = (e) => {
   if (busy) e.preventDefault();
 };
@@ -447,33 +462,41 @@ async function openProject(id: string) {
     show("edit");
     video.src = "/api/projects/" + id + "/video";
     options("custom");
-    $("moments").replaceChildren();
-    project.clips.forEach(({ start, end }, i) => {
-      const b = document.createElement("button");
-      const info = project.clips[i];
-      b.textContent =
-        (info.score
-          ? info.score + "/100 · " + info.category
-          : "Manual review") +
-        " · " +
-        timestamp(start) +
-        " – " +
-        timestamp(end);
-      b.onclick = () => {
-        selected = i;
-        Array.from($("moments").children).forEach((el) =>
-          el.classList.toggle("active", el === b),
-        );
-        input("start").value = String(start);
-        input("end").value = String(end);
-        trim();
-      };
-      $("moments").append(b);
-    });
-    $("moments").querySelectorAll("button")[draft?.selected ?? 0].click();
+    populate(draft?.selected ?? 0);
   } catch (e) {
     fail(e);
   }
+}
+function populate(index: number) {
+  $("moments").replaceChildren();
+  project.clips.forEach(({ start, end }, i) => {
+    const b = document.createElement("button");
+    const info = project.clips[i];
+    b.textContent =
+      (info.score
+        ? info.score + "/100 · " + info.category
+        : info.found || "Manual review") +
+      " · " +
+      timestamp(start) +
+      " – " +
+      timestamp(end);
+    b.onclick = () => {
+      selected = i;
+      previewLimit = Infinity;
+      Array.from($("moments").children).forEach((el) =>
+        el.classList.toggle("active", el === b),
+      );
+      input("start").value = String(info.start);
+      input("end").value = String(info.end);
+      trim();
+    };
+    $("moments").append(b);
+  });
+  const chosen = $("moments").querySelectorAll("button")[index];
+  chosen.click();
+  $("moments").scrollTop =
+    chosen.offsetTop -
+    ($("moments").firstElementChild as HTMLElement).offsetTop;
 }
 function finishSettings() {
   return {
@@ -522,7 +545,7 @@ function editorialInfo(clip: Clip) {
   label.textContent =
     (clip.score
       ? (changed ? "Adjusted · " : clip.score + "/100 · ") + clip.category
-      : "Manual review") +
+      : clip.found || "Manual review") +
     "  ·  " +
     timestamp(clip.start) +
     " – " +
@@ -586,6 +609,7 @@ function editorialInfo(clip: Clip) {
 }
 function trim() {
   video.pause();
+  previewLimit = Infinity;
   const a = startAt(),
     b = endAt();
   if (!(a >= 0 && b <= project.duration && b - a >= 0.25 && b - a <= 120)) {
@@ -609,7 +633,27 @@ function trim() {
   refresh();
   saveDraft();
 }
+const current = () => project.clips[selected];
+let cuts: Span[] = [];
+let previewLimit = Infinity;
+const kept = () =>
+  visible().filter((line) => !current().removed?.includes(line.start));
 function rows() {
+  const removed = (current().removed ??= []);
+  cuts = exclusions(visible(), removed, startAt(), endAt());
+  $("restore").hidden = !removed.length;
+  $("kept").textContent =
+    elapsed(endAt(), startAt(), cuts).toFixed(1) + "s before auto trims";
+  $("cutBar").replaceChildren();
+  for (const cut of cuts) {
+    const bar = document.createElement("span");
+    bar.style.left =
+      ((cut.start - startAt()) * 100) / (endAt() - startAt()) + "%";
+    bar.style.width =
+      ((cut.end - cut.start) * 100) / (endAt() - startAt()) + "%";
+    $("cutBar").append(bar);
+  }
+
   const displayed = visible();
   $("lines").innerHTML = displayed.length
     ? ""
@@ -619,6 +663,40 @@ function rows() {
     row.innerHTML =
       '<footer><button></button><button aria-label="Remove caption">×</button></footer><textarea rows="2" maxlength="300" aria-label="Caption text"></textarea>';
     const [seek, remove] = row.querySelectorAll("button");
+    const disabled = removed.includes(c.start);
+    const cut = document.createElement("button");
+    cut.textContent = disabled ? "Restore" : "Cut";
+    cut.className = "splice";
+    cut.title = disabled
+      ? "Restore footage"
+      : "Remove this time range from video and audio";
+    remove.title = "Delete caption only";
+    remove.disabled = disabled;
+    remove.before(cut);
+    row.classList.toggle("removed", disabled);
+    cut.onclick = () => {
+      video.pause();
+      const next = disabled
+        ? removed.filter((t) => t !== c.start)
+        : [...removed, c.start];
+      if (
+        elapsed(
+          endAt(),
+          startAt(),
+          exclusions(displayed, next, startAt(), endAt()),
+        ) < 0.25
+      ) {
+        message(
+          "Keep at least a quarter second",
+          "Restore another section first.",
+        );
+        return;
+      }
+      current().removed = next;
+      rows();
+      refresh();
+      saveDraft();
+    };
     seek.textContent =
       timestamp(c.start) + (c.speaker ? " · Voice " + c.speaker : "");
     const uncertain = c.words?.filter(
@@ -639,12 +717,20 @@ function rows() {
       video.currentTime = Math.max(startAt(), c.start);
     };
     remove.onclick = () => {
+      if (project.clips.some((clip) => clip.removed?.includes(c.start))) {
+        c.text = "";
+        rows();
+        refresh();
+        saveDraft();
+        return;
+      }
       lines = lines.filter((x) => x !== c);
       rows();
       refresh();
       saveDraft();
     };
     const field = row.querySelector("textarea")!;
+    field.disabled = disabled;
     field.value = c.text;
     field.onchange = saveDraft;
     field.oninput = () => {
@@ -711,6 +797,7 @@ function refresh() {
       (meme ? input("vertical").value + "%" : "center");
   $("position").textContent = input("zone").value + "%";
   $("art").style.top = $("sub").style.top;
+  updateTitle();
   const style = resolvedStyle();
   requestLayout(style, () =>
     api("layout", "POST", JSON.stringify({ ...editData(), style })),
@@ -720,6 +807,7 @@ function refresh() {
 let active: Line | undefined;
 function sub() {
   const t = video.currentTime;
+  showTitle(t);
   const cue = lines.find((c) => c.start <= t && c.end > t);
   const caption = $("sub");
   draw(t);
@@ -760,19 +848,30 @@ function sub() {
 }
 function tick() {
   if (video.paused) return;
-  if (video.currentTime >= endAt()) {
+  const skipped = cuts.find(
+    (c) => video.currentTime >= c.start && video.currentTime < c.end,
+  );
+  if (skipped) video.currentTime = skipped.end;
+  if (
+    video.currentTime >= endAt() ||
+    elapsed(video.currentTime, startAt(), cuts) >= previewLimit
+  ) {
     video.pause();
     video.currentTime = startAt();
   }
   sub();
   if (!video.paused) requestAnimationFrame(tick);
 }
+video.onended = () => {
+  video.currentTime = startAt();
+};
 video.onplay = () => {
   $("play").innerHTML = '<i data-lucide="pause"></i>';
   icons();
   tick();
 };
 video.onpause = () => {
+  previewLimit = Infinity;
   $("play").innerHTML = '<i data-lucide="play"></i>';
   icons();
 };
@@ -807,7 +906,9 @@ function editData() {
     ratio: ratio(),
     style: resolvedStyle(),
     voice: settings.voice,
-    lines: visible(),
+    lines: kept(),
+    exclude: cuts,
+    opening: opening(),
   };
 }
 const narration = new Audio();
@@ -861,17 +962,25 @@ $("play").onclick = video.onclick = async () => {
     if (!(e instanceof DOMException && e.name === "AbortError")) fail(e);
   }
 };
+async function renderOne(body: ReturnType<typeof editData>) {
+  const { id } = await api(
+    "projects/" + project.id + "/export",
+    "POST",
+    JSON.stringify(body),
+  );
+  const report = await wait(id);
+
+  return { id, report };
+}
 $("export").onclick = async () => {
   video.pause();
   try {
-    const body = editData();
+    if (elapsed(endAt(), startAt(), cuts) < 0.25) {
+      message("Restore a section before exporting");
+      return;
+    }
     message("Preparing export", "", true);
-    const { id } = await api(
-      "projects/" + project.id + "/export",
-      "POST",
-      JSON.stringify(body),
-    );
-    const report = await wait(id);
+    const { id, report } = await renderOne(editData());
     message(
       report?.warnings.length ? "Review your clip" : "Your clip is ready",
       report
@@ -916,7 +1025,7 @@ function preferences() {
   };
 }
 function sourceText() {
-  const words = visible()
+  const words = kept()
     .map((c) => {
       if (c.words?.map((w) => w.text).join(" ") === c.text)
         return c.words
@@ -930,7 +1039,8 @@ function sourceText() {
   return {
     ...preferences(),
     transcript: words,
-    headline: settings.style === "Meme" ? input("meme").value : "",
+    headline:
+      opening().text || (settings.style === "Meme" ? input("meme").value : ""),
     context: input("brief").value.trim(),
   };
 }
@@ -1108,3 +1218,276 @@ async function copyField(id: string) {
 }
 $("copyTitle").onclick = () => copyField("ytTitle");
 $("copyPost").onclick = () => copyField("copyText");
+
+$("restore").onclick = () => {
+  video.pause();
+  current().removed = [];
+  rows();
+  refresh();
+  saveDraft();
+};
+$("showGuides").onclick = () => {
+  $("guides").hidden = !$("guides").hidden;
+  $("showGuides").setAttribute("aria-pressed", String(!$("guides").hidden));
+};
+const finder = $("finder") as HTMLDialogElement;
+$("findMoment").onclick = () => {
+  video.pause();
+  input("searchText").value = "";
+  input("signal").value = "All speech";
+  finder.showModal();
+  search();
+  input("searchText").focus();
+};
+$("closeFinder").onclick = () => finder.close();
+$("searchText").oninput = $("signal").onchange = search;
+function search() {
+  const matches = findMoments(
+    lines,
+    input("searchText").value,
+    input("signal").value,
+  );
+  $("matches").replaceChildren();
+  $("matchCount").textContent = matches.length
+    ? matches.length + " matches"
+    : "No matching speech. Try another word or filter.";
+  let offset = 0;
+  function more() {
+    for (const match of matches.slice(offset, offset + 40)) {
+      const button = document.createElement("button"),
+        time = document.createElement("strong");
+      time.textContent = timestamp(match.start);
+      button.append(time, match.text);
+      button.onclick = () => {
+        const a = Math.max(
+          0,
+          Math.min(match.start - 0.08, project.duration - 0.25),
+        );
+        const target = a + Number(input("window").value);
+        const ends = sentences(lines).filter(
+          (s) => s.end >= a + 0.25 && Math.abs(s.end - target) <= 5,
+        );
+        const b = Math.min(
+          project.duration,
+          ends.sort(
+            (x, y) => Math.abs(x.end - target) - Math.abs(y.end - target),
+          )[0]?.end ?? target,
+        );
+        project.clips.push({
+          start: a,
+          end: b,
+          found: match.text.slice(0, 34) + (match.text.length > 34 ? "…" : ""),
+        });
+        finder.close();
+        populate(project.clips.length - 1);
+      };
+      $("matches").append(button);
+    }
+    offset += 40;
+    if (offset < matches.length) {
+      const next = document.createElement("button");
+      next.textContent = "More results";
+      next.onclick = () => {
+        next.remove();
+        more();
+      };
+      $("matches").append(next);
+    }
+  }
+  more();
+}
+const hookLab = $("hookLab") as HTMLDialogElement;
+const titleImage = $("headingArt") as HTMLImageElement;
+function opening() {
+  const clip = current();
+  const cards = (clip.headlines ??= ["", ""].map((text) => ({
+    text,
+    seconds: 3,
+    theme: "Paper",
+  })));
+  return cards[clip.version ?? 0];
+}
+let titleKey = "",
+  titleUrl = "";
+function showTitle(t: number) {
+  titleImage.hidden =
+    !titleUrl || elapsed(t, startAt(), cuts) >= opening().seconds;
+}
+async function updateTitle() {
+  const card = opening();
+  const key = JSON.stringify([ratio(), card]);
+  $("hookEditor").textContent = card.text.trim()
+    ? "Hook " + (current().version ? "B" : "A")
+    : "Edit hook";
+  if (key === titleKey) return;
+  titleKey = key;
+  if (titleUrl) URL.revokeObjectURL(titleUrl);
+  titleUrl = "";
+  titleImage.hidden = true;
+  if (!card.text.trim()) return;
+  try {
+    const res = await fetch(
+      "/api/opening?ratio=" + encodeURIComponent(ratio()),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-ClipForge": "studio",
+        },
+        body: JSON.stringify(card),
+      },
+    );
+    if (!res.ok) throw new Error("Check your headline and local server.");
+    const blob = await res.blob();
+    if (key !== titleKey) return;
+    titleUrl = URL.createObjectURL(blob);
+    titleImage.src = titleUrl;
+    showTitle(video.currentTime);
+  } catch (e) {
+    if (key === titleKey) {
+      titleKey = "";
+      fail(e);
+    }
+  }
+}
+function loadHeading() {
+  const card = opening();
+  input("hookText").value = card.text;
+  input("theme").value = card.theme;
+  input("hold").value = String(card.seconds);
+  const [a, b] = current().headlines!;
+  ($("both") as HTMLButtonElement).disabled =
+    a.text.trim() === b.text.trim() &&
+    (!a.text.trim() || (a.theme === b.theme && a.seconds === b.seconds));
+  $("hookA").setAttribute("aria-pressed", String(!current().version));
+  $("hookB").setAttribute("aria-pressed", String(!!current().version));
+  const first = kept().find((c) => c.text.trim());
+  const delay = first
+    ? elapsed(Math.max(first.start, startAt()), startAt(), cuts)
+    : 0;
+  $("openingNote").textContent = [
+    first
+      ? "First caption at " + delay.toFixed(1) + "s."
+      : "No spoken captions in this cut.",
+    delay > 1 ? "Check whether the opening needs a tighter trim." : "",
+    card.text.trim() && Number(input("zone").value) < 40
+      ? "Raise the caption height percentage to prevent overlap."
+      : "",
+    card.text.trim().split(/\s+/).length > card.seconds * 5
+      ? "Try fewer words or more time."
+      : "",
+  ].join(" ");
+}
+$("hookEditor").onclick = () => {
+  video.pause();
+  video.currentTime = startAt();
+  loadHeading();
+  const options = sentences(kept()).filter((s) => s.text.length <= 100);
+  const suggestions = [
+    ...new Set(
+      [
+        options.find((s) => s.text.includes("?")),
+        options.find((s) => /\d/.test(s.text)),
+        options[0],
+        options.at(-1),
+        ...options,
+      ].filter(Boolean),
+    ),
+  ].slice(0, 5);
+  $("picks").replaceChildren();
+  $("pickLabel").hidden = !suggestions.length;
+  for (const s of suggestions) {
+    const btn = document.createElement("button");
+    btn.textContent = s!.text;
+    btn.onclick = () => {
+      opening().text = s!.text;
+      loadHeading();
+      saveDraft();
+    };
+    $("picks").append(btn);
+  }
+  hookLab.showModal();
+};
+for (const id of ["hookText", "hold", "theme"])
+  $(id).oninput = () => {
+    Object.assign(opening(), {
+      text: input("hookText").value,
+      seconds: Number(input("hold").value),
+      theme: input("theme").value,
+    });
+    loadHeading();
+    saveDraft();
+  };
+for (const [i, id] of ["hookA", "hookB"].entries())
+  $(id).onclick = () => {
+    current().version = i;
+    loadHeading();
+    saveDraft();
+  };
+hookLab.onclose = () => {
+  updateTitle();
+  saveDraft();
+};
+$("closeHook").onclick = () => hookLab.close();
+function audition(seconds: number) {
+  video.currentTime = cuts[0]?.start === startAt() ? cuts[0].end : startAt();
+  previewLimit = seconds;
+  if (video.paused) $("play").click();
+}
+$("testHook").onclick = () => audition(3);
+$("audition").onclick = () => {
+  hookLab.close();
+  updateTitle();
+  audition(opening().seconds);
+};
+
+$("both").onclick = async () => {
+  hookLab.close();
+  video.pause();
+  if (elapsed(endAt(), startAt(), cuts) < 0.25) {
+    message("Restore a section before exporting");
+    return;
+  }
+  const results: { id: string; report?: Report }[] = [];
+  try {
+    for (const card of current().headlines!) {
+      message(
+        "Rendering version " + (results.length ? "B" : "A"),
+        "Both exports will be saved in Projects.",
+        true,
+      );
+      results.push(await renderOne({ ...editData(), opening: card }));
+    }
+    message(
+      "Compare your openings",
+      "Both MP4s are in Projects. Review each version before posting.",
+    );
+    const pair = document.createElement("div");
+    pair.className = "duo";
+    for (const [i, { id, report }] of results.entries()) {
+      const box = document.createElement("div"),
+        player = document.createElement("video");
+      const letter = i ? "B" : "A";
+      player.controls = true;
+      player.playsInline = true;
+      player.src =
+        "/api/projects/" + project.id + "/export/" + id + "?preview=true";
+      player.onplay = () =>
+        pair.querySelectorAll("video").forEach((v) => {
+          if (v !== player) v.pause();
+        });
+      box.append(player, link(project.id, id, "Download " + letter));
+      for (const warning of report?.warnings ?? []) {
+        const p = document.createElement("p");
+        p.textContent = warning;
+        box.append(p);
+      }
+      pair.append(box);
+    }
+    $("message").append(pair);
+  } catch (e) {
+    fail(e);
+    if (results.length)
+      $("message").append(link(project.id, results[0].id, "Download A"));
+  }
+};

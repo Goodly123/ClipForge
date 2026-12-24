@@ -6,6 +6,7 @@ from editorial import rank as moments
 import json
 import math
 import subprocess
+import tempfile
 from PIL import Image
 import io
 
@@ -175,7 +176,10 @@ def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=N
     rate = analysis["fps"]
     fps = float(Fraction(rate))
     cuts = finishing.pauses(source_lines or [], edit, profile, fps)
+    cuts = finishing.merge_cuts(edit, cuts, fps)
     duration = length - sum(b - a for a, b in cuts)
+    if duration < 0.2:
+        raise ValueError("Restore a section before exporting.")
     report.update(
         removed=round(length - duration, 2), style=style, zone=round(zone * 100)
     )
@@ -232,6 +236,13 @@ def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=N
         expr = "+".join(f"gte(t,{a})*lt(t,{b})" for a, b in cuts)
         filters.append(f"[{video}]select='not({expr})',setpts=N/({rate}*TB)[cut]")
         video = "cut"
+    heading = getattr(edit, "opening", None)
+    if heading and heading.text.strip():
+        pos = 1 + int(bool(track)) + int(burn)
+        filters.append(
+            f"[{video}][{pos}:v]overlay=0:H*0.215-{typography.HEIGHT//2}:enable='lt(t,{heading.seconds})'[headed]"
+        )
+        video = "headed"
     audio = bool(track) or analysis["audio"]
     if audio:
         filters.append(
@@ -297,12 +308,19 @@ def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=N
                 if proc.wait():
                     raise ValueError("Encoding failed")
 
-    hardware = hardware_available()
-    try:
-        encode(hardware)
+    with tempfile.TemporaryDirectory() as tmp:
+        if heading and heading.text.strip():
+            filename = os.path.join(tmp, "opening.png")
+            with open(filename, "wb") as title:
+                title.write(typography.title_png(heading, w, h))
+            index = cmd.index("-filter_complex")
+            cmd[index:index] = ["-i", filename]
+        hardware = hardware_available()
+        try:
+            encode(hardware)
+            return finishing.validate(out, w, h, duration, audio, report)
+        except (subprocess.CalledProcessError, ValueError):
+            if not hardware:
+                raise
+            encode(False)
         return finishing.validate(out, w, h, duration, audio, report)
-    except (subprocess.CalledProcessError, ValueError):
-        if not hardware:
-            raise
-        encode(False)
-    return finishing.validate(out, w, h, duration, audio, report)
