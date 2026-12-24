@@ -107,6 +107,11 @@
             <i data-lucide="plus"></i>Add videos
           </button>
         </div>
+        <div id="jobTabs" aria-label="Filter queue">
+          <button data-filter="All" aria-pressed="true">All</button
+          ><button data-filter="Imports">Imports</button
+          ><button data-filter="Exports">Exports</button>
+        </div>
         <div id="queueDrop">
           <strong>Drop more videos here</strong
           ><span>Up to 4 GB each · Processed locally in order</span>
@@ -141,8 +146,12 @@
           ><button id="describe">
             <i data-lucide="sparkles"></i>Descriptions</button
           ><button class="primary" id="export">
-            <i data-lucide="download"></i>Export MP4
+            <i data-lucide="download"></i>Queue MP4
           </button>
+        </div>
+        <div id="exportNotice" hidden>
+          <span role="status" id="exportStatus"></span
+          ><button id="viewExports">View exports →</button>
         </div>
         <div class="editor">
           <div class="panel selectors">
@@ -361,7 +370,7 @@
       </div>
       <p id="openingNote"></p>
       <button class="primary" id="audition">▶ Preview opening</button>
-      <button id="both">Export both versions</button>
+      <button id="both">Queue both versions</button>
       <p id="pickLabel">Use a line from this cut</p>
       <div id="picks"></div>
     </dialog>

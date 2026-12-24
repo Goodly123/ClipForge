@@ -1,5 +1,9 @@
+import { waiting, discard, stage, sendExports } from "./exports";
 type Settings = { target: string; ratio: string; style: string; voice: string };
-type Job = {
+export type Job = {
+  detail?: string;
+  pair?: string;
+  variant?: string;
   id: string;
   project: string;
   name: string;
@@ -21,8 +25,26 @@ export function initQueue(
   settings: () => Settings,
   show: () => void,
   open: (id: string) => void,
+  preview: (jobs: Job[]) => void,
 ) {
   let remote: Job[] = [];
+  let filter = "All";
+  const matches = (job: Job) =>
+    filter === "All" || (job.kind === "Export") === (filter === "Exports");
+  function switchFilter(value: string) {
+    filter = value;
+    last = "";
+    render();
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(
+    "#jobTabs button",
+  ))
+    btn.onclick = () => switchFilter(btn.dataset.filter!);
+  el("viewExports").onclick = () => {
+    el("queueTab").click();
+    switchFilter("Exports");
+  };
+
   const uploads = new Map<string, Upload>();
   let transferring = false,
     serial = 0,
@@ -43,7 +65,15 @@ export function initQueue(
       localStorage.setItem(
         saved,
         JSON.stringify(
-          remote.map(({ id, name, kind }) => ({ id, name, kind })),
+          remote.map(({ id, name, kind, project, detail, pair, variant }) => ({
+            id,
+            name,
+            kind,
+            project,
+            detail,
+            pair,
+            variant,
+          })),
         ),
       );
   }
@@ -82,7 +112,7 @@ export function initQueue(
       ...remote,
     ]) {
       if (/^[0-9a-f]{32}$/.test(item.id))
-        entries.set(item.id, { ...item, project: item.id });
+        entries.set(item.id, { ...item, project: item.project || item.id });
     }
     const list = await Promise.all(
       [...entries.values()].map(async (entry) => {
@@ -104,6 +134,7 @@ export function initQueue(
   function jobs() {
     const list = [
       ...remote,
+      ...waiting(),
       ...Array.from(uploads.values())
         .filter((u) => !u.job.project)
         .map((u) => u.job),
@@ -111,8 +142,29 @@ export function initQueue(
     return [...list.filter((j) => !done(j)), ...list.filter(done).reverse()];
   }
   function render() {
-    const list = jobs();
-    const count = list.filter((j) => !done(j)).length;
+    const all = jobs();
+    const list = all.filter(matches);
+    const count = all.filter((j) => !done(j)).length;
+    const pendingCount = list.filter((j) => !done(j)).length;
+    for (const btn of document.querySelectorAll<HTMLButtonElement>(
+      "#jobTabs button",
+    )) {
+      const type = btn.dataset.filter!;
+      btn.setAttribute("aria-pressed", String(type === filter));
+      btn.textContent =
+        type +
+        " · " +
+        all.filter(
+          (j) =>
+            type === "All" || (j.kind === "Export") === (type === "Exports"),
+        ).length;
+    }
+    el("queueDrop").hidden = el("addFiles").hidden = filter === "Exports";
+    el("queueHint").textContent =
+      filter === "Exports"
+        ? "Each render uses the edits saved when you queued it. Clearing finished jobs keeps your MP4s in Projects."
+        : "Keep this tab open until uploads finish. Completed videos stay in Projects.";
+
     const badge = el("queueCount");
     badge.textContent = String(count);
     badge.hidden = !count;
@@ -121,11 +173,13 @@ export function initQueue(
     last = key;
     el("summaryQueue").textContent = list.length
       ? [
-          count + " active or waiting",
+          pendingCount + " active or waiting",
           list.filter((j) => j.done).length + " ready",
           list.filter((j) => j.error).length + " failed",
         ].join("  ·  ")
-      : "Your queue is empty";
+      : filter === "Exports"
+        ? "Choose Queue MP4 in the editor to add a clip."
+        : "Your queue is empty";
     el("clearJobs").hidden = !list.some(done);
     const container = el("jobList");
     const focus =
@@ -150,7 +204,7 @@ export function initQueue(
       name.textContent = j.name;
       name.title = j.name;
       status.textContent =
-        j.kind +
+        (j.detail || j.kind) +
         " · " +
         (j.error
           ? "Failed · " + j.error
@@ -174,11 +228,24 @@ export function initQueue(
           a.href = "/api/projects/" + j.project + "/export/" + j.id;
           a.textContent = "Download";
           row.append(a);
+          action("Preview", () => preview([j]));
+          const pair =
+            j.pair &&
+            remote.filter(
+              (x) => x.pair === j.pair && x.project === j.project && x.done,
+            );
+          if (pair && pair.length === 2 && j.variant === "B")
+            action("Compare", () =>
+              preview(
+                pair.sort((a, b) => a.variant!.localeCompare(b.variant!)),
+              ),
+            );
         }
-        action("Open", () => {
-          autoOpen = undefined;
-          open(j.project);
-        });
+        if (j.kind !== "Export")
+          action("Open", () => {
+            autoOpen = undefined;
+            open(j.project);
+          });
       }
       const upload = uploads.get(j.id);
       if (
@@ -192,7 +259,8 @@ export function initQueue(
       }
       if (j.error) action("Dismiss", () => remove(j));
       if (
-        (!legacy && j.position && j.kind !== "Export") ||
+        (!legacy && j.position) ||
+        j.status === "Waiting to submit" ||
         j.status === "Waiting to upload"
       )
         action("Cancel", () => remove(j));
@@ -205,7 +273,9 @@ export function initQueue(
   }
   async function remove(j: Job) {
     try {
-      if (j.project && !legacy) await api("queue/" + j.id, "DELETE");
+      if (j.status === "Waiting to submit") {
+        await navigator.locks.request("clipforge-export", () => discard(j.id));
+      } else if (j.project && !legacy) await api("queue/" + j.id, "DELETE");
       revision++;
       uploads.delete(j.id);
       remote = remote.filter((x) => x.id !== j.id);
@@ -224,11 +294,24 @@ export function initQueue(
       const result = await readQueue();
       if (token !== revision) return;
       remote = result;
+      await sendExports(
+        (job) => {
+          if (!remote.some((item) => item.id === job.id)) remote.push(job);
+          persist();
+        },
+        legacy
+          ? remote
+              .filter((j) => j.kind === "Export" && !done(j))
+              .map((j) => j.project)
+          : [],
+      );
+      if (token !== revision) return;
+
       if (legacy) {
         persist();
         localStorage.setItem(handoffKey, "1");
         el("queueNotice").textContent =
-          "Existing server · Cancellation unavailable for submitted jobs. Let this batch finish before restarting.";
+          "Existing server · Keep ClipForge open for waiting exports. Submitted jobs share the import queue and cannot be canceled.";
       } else if (offline || handoffKey) el("queueNotice").textContent = "";
       offline = false;
       for (const [id, u] of uploads) {
@@ -358,7 +441,7 @@ export function initQueue(
       if (canOpen) autoOpen = upload;
     }
     show();
-    render();
+    switchFilter("All");
     void pump();
   }
   function select(files?: FileList | null) {
@@ -372,7 +455,7 @@ export function initQueue(
     void refresh();
   };
   el("clearJobs").onclick = async () => {
-    for (const job of jobs().filter(done)) await remove(job);
+    for (const job of jobs().filter(matches).filter(done)) await remove(job);
     void refresh();
   };
   el("pick").onclick = el("addFiles").onclick = () => fileInput.click();
@@ -410,4 +493,14 @@ export function initQueue(
     }
   });
   void refresh();
+  return (
+    project: string,
+    name: string,
+    edits: Parameters<typeof stage>[2],
+  ) => {
+    stage(project, name, edits);
+    autoOpen = undefined;
+    render();
+    void refresh();
+  };
 }

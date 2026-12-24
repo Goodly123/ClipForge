@@ -15,6 +15,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 root = Path(".projects")
 root.mkdir(exist_ok=True)
 pool = ThreadPoolExecutor(max_workers=1)
+export_pool = ThreadPoolExecutor(max_workers=1)
 lock = threading.RLock()
 jobs = {}
 queue_entries = {}
@@ -26,7 +27,8 @@ def enqueue(key, name, kind, folder, worker, *args):
     with lock:
         jobs[key] = {"status": "Queued"}
         queue_entries[key] = dict(id=key, project=folder.name, name=name, kind=kind)
-        future = pool.submit(worker, folder, *args)
+        executor = export_pool if kind == "Export" else pool
+        future = executor.submit(worker, folder, *args)
         pending[key] = future
 
         def finished(_):
@@ -40,13 +42,14 @@ def enqueue(key, name, kind, folder, worker, *args):
 def queue():
     with lock:
         result = []
-        position = 0
+        positions = {True: 0, False: 0}
         for key, entry in queue_entries.items():
             state = jobs[key]
             item = {**entry, **{k: v for k, v in state.items() if k != "report"}}
             if state.get("status") == "Queued":
-                position += 1
-                item["position"] = position
+                lane = entry["kind"] == "Export"
+                positions[lane] += 1
+                item["position"] = positions[lane]
             result.append(item)
         return result
 
@@ -61,9 +64,10 @@ def remove_job(key: uuid.UUID):
         state = jobs[job]
         if not (state.get("done") or state.get("error")):
             future = pending.get(job)
-            if entry["kind"] == "Export" or not future or not future.cancel():
+            if not future or not future.cancel():
                 raise HTTPException(409, "This job has already started.")
-            shutil.rmtree(root / entry["project"], ignore_errors=True)
+            if entry["kind"] != "Export":
+                shutil.rmtree(root / entry["project"], ignore_errors=True)
             jobs[job] = {"error": "Canceled"}
         queue_entries.pop(job)
         return {"ok": True}
@@ -98,6 +102,9 @@ class Exclusion(BaseModel):
 
 
 class Edit(BaseModel):
+    exportLabel: str = Field("", max_length=100)
+    pairId: str = Field("", max_length=40)
+    variant: Literal["", "A", "B"] = ""
     exclude: list[Exclusion] = Field(default_factory=list, max_length=600)
     opening: typography.Opening = Field(default_factory=typography.Opening)
     start: float = Field(ge=0)
@@ -373,13 +380,13 @@ def download(id: uuid.UUID, key: uuid.UUID, preview: bool = False):
     )
 
 
-active = set()
-
-
 @app.delete("/api/projects/{id}")
 def delete(id: uuid.UUID):
     with lock:
-        if id.hex in active:
+        if any(
+            item["project"] == id.hex and key in pending
+            for key, item in queue_entries.items()
+        ):
             raise HTTPException(409, "Wait for the export to finish.")
         folder = root / id.hex
         load(folder)
@@ -450,7 +457,6 @@ def export(folder, key, edit):
     finally:
         track.unlink(missing_ok=True)
         with lock:
-            active.discard(folder.name)
             jobs[key] = result
 
 
@@ -469,11 +475,11 @@ def create_export(id: uuid.UUID, edit: Edit):
             raise HTTPException(
                 400, "Check the clip and caption times. Clips can be up to 120 seconds."
             )
-        if id.hex in active:
-            raise HTTPException(409, "This project is already rendering.")
-        active.add(id.hex)
         key = uuid.uuid4().hex
         enqueue(key, data["name"], "Export", folder, export, key, edit)
+        queue_entries[key].update(
+            detail=edit.exportLabel, pair=edit.pairId, variant=edit.variant
+        )
         return {"id": key}
 
 

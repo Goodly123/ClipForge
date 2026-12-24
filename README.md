@@ -30,7 +30,15 @@ Open [127.0.0.1:5180](http://127.0.0.1:5180). Try the sample to generate a narra
 
 Choose **Choose videos** or drop several files into Studio. Each file can be up to 4 GB and two hours long. **Queue** shows transfer percentages, waiting positions, processing stages and results. Use **Add videos** or drop another batch onto the queue. Each video becomes a separate project with the settings selected at import. YouTube links can also be submitted one at a time.
 
-Keep the browser tab open until all transfers finish. The local server processes one job at a time while you work on ready projects. You can cancel waiting imports. A failed file does not block later videos. Retry from the original tab while the file is available, or select it again after reloading. **Clear finished** clears queue entries without deleting projects. Queue history and pending jobs last for the current server session. Completed projects and exports stay on disk.
+Keep the browser tab open until all transfers finish. The local server processes one import and one export at a time while you work on ready projects. You can cancel waiting imports. A failed file does not block later videos. Retry from the original tab while the file is available, or select it again after reloading. **Clear finished** clears queue entries without deleting projects. Queue history and pending jobs last for the current server session. Completed projects and exports stay on disk.
+
+## Export queue
+
+Use **Queue MP4** to save the current cut for rendering. Change the settings or choose another clip and queue it again. Each job captures the trim, cuts, opening, captions, framing and voice as they were when queued. Use **View exports** or **Queue → Exports** to monitor jobs, cancel waiting renders and preview or download completed MP4s. **Clear finished** only clears entries in the selected filter. It leaves the files in Projects.
+
+**Edit hook → Queue both versions** adds two snapshots. Once both finish, choose **Compare** on version B for side-by-side playback. Review warnings before sharing. You can keep editing during rendering. A project cannot be deleted while its server jobs are queued or running.
+
+Keep the tab open while jobs say **Waiting to submit**. The browser saves those snapshots locally and resumes submission when reopened at the same address. After submission, keep the server running until the exports finish. If you are upgrading during an import, an older server will run exports behind existing jobs. Let those finish before restarting with `npm run dev` to enable independent import and export processing.
 
 ## YouTube and voiceovers
 
@@ -55,7 +63,7 @@ Open **Caption studio** above the transcript. Try **Burst** for short hits, **St
 
 ## Draft social descriptions
 
-Choose a clip and click **Descriptions** beside Export MP4. Correct the subtitles first. Add optional context for things seen on screen, especially clips without speech. Choose a length and tone, add an optional call to action and toggle hashtags. Click **Generate all three** for TikTok, Instagram and YouTube drafts, including a separate YouTube title. Try different opening lines drawn from the transcript, undo the last opening change, then edit or copy each one. Long mode uses more supporting detail when available. A short source may still produce a short post. Drafts are saved in this browser per project and clip. Regenerate after changing the cut or its text. Nothing is posted.
+Choose a clip and click **Descriptions** beside Queue MP4. Correct the subtitles first. Add optional context for things seen on screen, especially clips without speech. Choose a length and tone, add an optional call to action and toggle hashtags. Click **Generate all three** for TikTok, Instagram and YouTube drafts, including a separate YouTube title. Try different opening lines drawn from the transcript, undo the last opening change, then edit or copy each one. Long mode uses more supporting detail when available. A short source may still produce a short post. Drafts are saved in this browser per project and clip. Regenerate after changing the cut or its text. Nothing is posted.
 
 The generator uses local Ollama with the installed `llama3.2:3b` model. When the default model files are installed but the service is stopped, ClipForge starts a temporary loopback-only Ollama process and closes it afterward. No download or API key is required. Without the model, it assembles drafts from clip excerpts and simple topical tags. Set `CLIPFORGE_DESCRIPTIONS=offline` to always use excerpts. Some unsupported numbers trigger a fallback, but drafts can still misstate facts. Review before posting.
 
@@ -95,7 +103,7 @@ No paid API keys, hosted accounts, or billing are required. The built-in voice s
 1. Open **Find a moment**. Search for words anywhere in a sentence, including across caption rows. Filter for questions, numbers or contrast words such as “instead”. Selecting a result adds a clip to the browser draft. The editor looks for a sentence ending within five seconds of the target duration. Check the ending manually if no nearby boundary exists.
 2. Use **Cut** beside a caption to skip that time range in the picture and sound. The orange marks show removed intervals on the source timeline. **Restore** brings footage back. **×** removes only the caption text. Transcript edits apply across the project, while footage cuts belong to the selected clip. Recheck context after every cut.
 3. Use **First 3s** to audition the opening. Turn on **Safe area** for an approximate preview of space occupied by social controls. The guide stays out of the export. App layouts vary. The preview skips manual cuts, while camera tracking, audio processing and automatic pause trims are finalized at export.
-4. In **Edit hook**, write two short headlines or pick a sentence from the cut. Choose a theme and duration for each version. Leave one blank to compare against the original footage. **Export both versions** saves two MP4s in Projects and opens a comparison. The regular export uses only the selected opening. A headline can change the meaning of a quote, so check it against the full recording.
+4. In **Edit hook**, write two short headlines or pick a sentence from the cut. Choose a theme and duration for each version. Leave one blank to compare against the original footage. **Queue both versions** saves two MP4s in Projects. Use **Compare** in the export queue. The regular export uses only the selected opening. A headline can change the meaning of a quote, so check it against the full recording.
 5. Compare the same audience and time window when reviewing results. Track how often viewers stayed, average view duration, percentage watched and shares. A pair of public posts is an informal comparison, since delivery and audience can differ. ClipForge does not post, collect platform analytics or predict views.
 
 ### Research behind these controls

@@ -1,4 +1,4 @@
-import { initQueue } from "./queue";
+import { initQueue, type Job } from "./queue";
 import {
   elapsed,
   exclusions,
@@ -309,24 +309,12 @@ function fail(e: unknown) {
     e instanceof Error ? e.message : "Try again.",
   );
 }
-async function wait(id: string) {
-  for (;;) {
-    const state = await api("jobs/" + id);
-    if (state.error) throw new Error(state.error);
-    if (state.done) return state.report as Report | undefined;
-    message(
-      state.status,
-      "Processing locally. Longer videos may take several minutes.",
-      true,
-    );
-    await new Promise((r) => setTimeout(r, 650));
-  }
-}
-initQueue(
+const queueExports = initQueue(
   api,
   () => settings,
   () => show("queueView"),
   openProject,
+  previewExports,
 );
 $("studio").onclick =
   $("brand").onclick =
@@ -396,6 +384,7 @@ const visible = () =>
 async function openProject(id: string) {
   try {
     project = await api("projects/" + id);
+    $("exportNotice").hidden = true;
     const draft = JSON.parse(localStorage.getItem("draft:" + id) || "null");
     drafts = draft?.drafts ?? {};
     const imported = localStorage.getItem("import:" + id);
@@ -922,54 +911,117 @@ $("play").onclick = video.onclick = async () => {
     if (!(e instanceof DOMException && e.name === "AbortError")) fail(e);
   }
 };
-async function renderOne(body: ReturnType<typeof editData>) {
-  const { id } = await api(
-    "projects/" + project.id + "/export",
-    "POST",
-    JSON.stringify(body),
-  );
-  const report = await wait(id);
-
-  return { id, report };
-}
-$("export").onclick = async () => {
-  video.pause();
+function submitExports(both = false) {
   try {
     if (elapsed(endAt(), startAt(), cuts) < 0.25) {
       message("Restore a section before exporting");
       return;
     }
-    message("Preparing export", "", true);
-    const { id, report } = await renderOne(editData());
-    message(
-      report?.warnings.length ? "Review your clip" : "Your clip is ready",
-      report
-        ? [
-            report.resolution,
-            report.duration + "s",
-            report.layout,
-            report.style === report.layout ? "Square on black" : report.style,
-            report.removed + "s trimmed",
-          ].join(" · ")
-        : "Saved in Projects.",
+    const edit = editData();
+    const pairId = both ? crypto.randomUUID() : "";
+    const cards = both ? current().headlines! : [edit.opening];
+    const label =
+      "Clip " +
+      (selected + 1) +
+      " · " +
+      timestamp(edit.start) +
+      "–" +
+      timestamp(edit.end) +
+      " · " +
+      edit.ratio;
+    queueExports(
+      project.id,
+      project.name,
+      cards.map((opening, i) => {
+        const variant = both ? (i ? "B" : "A") : "";
+        return {
+          ...edit,
+          opening,
+          variant,
+          pairId,
+          exportLabel: label + (variant ? " · Hook " + variant : ""),
+        };
+      }),
     );
-    if (report)
-      for (const warning of report.warnings) {
-        const p = document.createElement("p");
-        p.textContent = warning;
-        $("message").append(p);
-      }
-    const rendered = document.createElement("video");
-    rendered.controls = true;
-    rendered.playsInline = true;
-    rendered.src =
-      "/api/projects/" + project.id + "/export/" + id + "?preview=true";
-    $("message").append(rendered);
-    $("message").append(link(project.id, id, "Download MP4"));
+    $("exportStatus").textContent = both
+      ? "Both versions queued"
+      : label + " queued";
+    $("exportNotice").hidden = false;
+    saveDraft();
   } catch (e) {
     fail(e);
   }
-};
+}
+$("export").onclick = () => submitExports();
+async function previewExports(items: Job[]) {
+  const projectId = items[0].project;
+  try {
+    const results = await Promise.all(
+      items.map(async (job) => ({
+        id: job.id,
+        report: (await api("jobs/" + job.id)).report as Report | undefined,
+      })),
+    );
+    if (results.length === 1) {
+      const { id, report } = results[0];
+      message(
+        report?.warnings.length ? "Review your clip" : "Your clip is ready",
+        report
+          ? [
+              report.resolution,
+              report.duration + "s",
+              report.layout,
+              report.style === report.layout ? "Square on black" : report.style,
+              report.removed + "s trimmed",
+            ].join(" · ")
+          : "Saved in Projects.",
+      );
+      if (report)
+        for (const warning of report.warnings) {
+          const p = document.createElement("p");
+          p.textContent = warning;
+          $("message").append(p);
+        }
+      const rendered = document.createElement("video");
+      rendered.controls = true;
+      rendered.playsInline = true;
+      rendered.src =
+        "/api/projects/" + projectId + "/export/" + id + "?preview=true";
+      $("message").append(rendered);
+      $("message").append(link(projectId, id, "Download MP4"));
+      return;
+    }
+    message(
+      "Compare your openings",
+      "Both MP4s are in Projects. Review each version before posting.",
+    );
+    const pair = document.createElement("div");
+    pair.className = "duo";
+    for (const [i, { id, report }] of results.entries()) {
+      const box = document.createElement("div"),
+        player = document.createElement("video");
+      const letter = i ? "B" : "A";
+      player.controls = true;
+      player.playsInline = true;
+      player.src =
+        "/api/projects/" + projectId + "/export/" + id + "?preview=true";
+      player.onplay = () =>
+        pair.querySelectorAll("video").forEach((v) => {
+          if (v !== player) v.pause();
+        });
+      box.append(player, link(projectId, id, "Download " + letter));
+      for (const warning of report?.warnings ?? []) {
+        const p = document.createElement("p");
+        p.textContent = warning;
+        box.append(p);
+      }
+      pair.append(box);
+    }
+    $("message").append(pair);
+  } catch (e) {
+    fail(e);
+  }
+}
 show("home");
 
 const social = $("social") as HTMLDialogElement;
@@ -1401,53 +1453,7 @@ $("audition").onclick = () => {
   audition(opening().seconds);
 };
 
-$("both").onclick = async () => {
+$("both").onclick = () => {
   hookLab.close();
-  video.pause();
-  if (elapsed(endAt(), startAt(), cuts) < 0.25) {
-    message("Restore a section before exporting");
-    return;
-  }
-  const results: { id: string; report?: Report }[] = [];
-  try {
-    for (const card of current().headlines!) {
-      message(
-        "Rendering version " + (results.length ? "B" : "A"),
-        "Both exports will be saved in Projects.",
-        true,
-      );
-      results.push(await renderOne({ ...editData(), opening: card }));
-    }
-    message(
-      "Compare your openings",
-      "Both MP4s are in Projects. Review each version before posting.",
-    );
-    const pair = document.createElement("div");
-    pair.className = "duo";
-    for (const [i, { id, report }] of results.entries()) {
-      const box = document.createElement("div"),
-        player = document.createElement("video");
-      const letter = i ? "B" : "A";
-      player.controls = true;
-      player.playsInline = true;
-      player.src =
-        "/api/projects/" + project.id + "/export/" + id + "?preview=true";
-      player.onplay = () =>
-        pair.querySelectorAll("video").forEach((v) => {
-          if (v !== player) v.pause();
-        });
-      box.append(player, link(project.id, id, "Download " + letter));
-      for (const warning of report?.warnings ?? []) {
-        const p = document.createElement("p");
-        p.textContent = warning;
-        box.append(p);
-      }
-      pair.append(box);
-    }
-    $("message").append(pair);
-  } catch (e) {
-    fail(e);
-    if (results.length)
-      $("message").append(link(project.id, results[0].id, "Download A"));
-  }
+  submitExports(true);
 };

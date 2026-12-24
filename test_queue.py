@@ -51,3 +51,48 @@ class QueueTests(unittest.TestCase):
             self.assertEqual(len(studio.queue()), 1)
             self.assertTrue(studio.queue()[0]["done"])
             self.assertFalse(studio.pending)
+
+    def test_export_lane_and_safe_cancellation(self):
+        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(
+            max_workers=1
+        ) as renders, patch.multiple(
+            studio,
+            root=Path(tmp),
+            jobs={},
+            pending={},
+            queue_entries={},
+            export_pool=renders,
+        ):
+            project = uuid.uuid4()
+            folder = Path(tmp) / project.hex
+            folder.mkdir()
+            studio.save(folder, dict(name="source", duration=5, exports=[]))
+            first = Event()
+            resume = Event()
+
+            def render(folder, key, edit):
+                studio.jobs[key] = {"status": "Rendering"}
+                first.set()
+                resume.wait(4)
+                studio.jobs[key] = {"done": True}
+
+            with patch.object(studio, "export", render):
+                edit = studio.Edit(
+                    start=0, end=3, focus=50, ratio="9:16", style="Off", lines=[]
+                )
+                studio.create_export(project, edit)
+                self.assertTrue(first.wait(2))
+                try:
+                    second = studio.create_export(project, edit)
+                    third = studio.create_export(project, edit)
+                    self.assertEqual(studio.queue()[-1]["position"], 2)
+                    studio.remove_job(uuid.UUID(second["id"]))
+                    self.assertTrue((folder / "project.json").exists())
+                    self.assertEqual(studio.queue()[-1]["position"], 1)
+                    with self.assertRaises(HTTPException):
+                        studio.delete(project)
+                finally:
+                    resume.set()
+                renders.shutdown()
+                self.assertTrue(studio.jobs[third["id"]]["done"])
+                self.assertTrue(folder.exists())
