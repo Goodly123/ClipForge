@@ -26,6 +26,12 @@ Open [127.0.0.1:5180](http://127.0.0.1:5180). Try the sample to generate a narra
 | `npm start` | Serve the existing build |
 | `npm test` | Run the Python tests |
 
+## Batch uploads and queue
+
+Choose **Choose videos** or drop several files into Studio. Each file can be up to 4 GB and two hours long. **Queue** shows transfer percentages, waiting positions, processing stages and results. Use **Add videos** or drop another batch onto the queue. Each video becomes a separate project with the settings selected at import. YouTube links can also be submitted one at a time.
+
+Keep the browser tab open until all transfers finish. The local server processes one job at a time while you work on ready projects. You can cancel waiting imports. A failed file does not block later videos. Retry from the original tab while the file is available, or select it again after reloading. **Clear finished** clears queue entries without deleting projects. Queue history and pending jobs last for the current server session. Completed projects and exports stay on disk.
+
 ## YouTube and voiceovers
 
 Paste a public YouTube watch, Shorts, or youtu.be URL and choose **Import**. Use only videos you own or have permission to download. The app retrieves one video up to 1080p with yt-dlp, ignoring playlists and timestamp parameters. Live streams, login-only content, and videos YouTube restricts may fail. For those, choose a local copy you are allowed to use. URL imports need internet access. Transcription and rendering stay local.

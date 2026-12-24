@@ -1,3 +1,4 @@
+import { initQueue } from "./queue";
 import {
   elapsed,
   exclusions,
@@ -251,9 +252,10 @@ function show(id: string) {
   if (id !== "edit") saveDraft();
 
   video.pause();
-  for (const section of ["home", "library", "edit"])
+  for (const section of ["home", "library", "edit", "queueView"])
     $(section).hidden = section !== id;
-  $("studio").classList.toggle("active", id !== "library");
+  $("studio").classList.toggle("active", id === "home" || id === "edit");
+  $("queueTab").classList.toggle("active", id === "queueView");
   $("projects").classList.toggle("active", id === "library");
   if (id === "home") options("defaults");
   window.scrollTo(0, 0);
@@ -320,57 +322,12 @@ async function wait(id: string) {
     await new Promise((r) => setTimeout(r, 650));
   }
 }
-$("youtube").onsubmit = (e) => {
-  e.preventDefault();
-  const url = input("url").value.trim();
-  if (url) start(undefined, url);
-};
-async function start(file?: File, url?: string) {
-  try {
-    if (file && file.size > 4 * 1024 ** 3)
-      throw new Error("Maximum file size is 4 GB.");
-    message("Preparing video", "Keeping your video on this device.", true);
-    const { id } = url
-      ? await api(
-          "youtube",
-          "POST",
-          JSON.stringify({ url, target: settings.target }),
-        )
-      : await api(
-          "import?target=" +
-            settings.target +
-            (file
-              ? "&name=" + encodeURIComponent(file.name)
-              : "&demo=true&name=Short+video+tips"),
-          "POST",
-          file,
-        );
-    await wait(id);
-    busy = false;
-    modal.close();
-    await openProject(id);
-  } catch (e) {
-    fail(e);
-  }
-}
-$("pick").onclick = () => input("file").click();
-input("file").onchange = () => {
-  const file = input("file").files?.[0];
-  if (file) start(file);
-  input("file").value = "";
-};
-$("sample").onclick = () => start();
-$("drop").ondragover = (e) => {
-  e.preventDefault();
-  $("drop").classList.add("over");
-};
-$("drop").ondragleave = () => $("drop").classList.remove("over");
-$("drop").ondrop = (e) => {
-  e.preventDefault();
-  $("drop").classList.remove("over");
-  const file = e.dataTransfer?.files[0];
-  if (file) start(file);
-};
+initQueue(
+  api,
+  () => settings,
+  () => show("queueView"),
+  openProject,
+);
 $("studio").onclick =
   $("brand").onclick =
   document.querySelector<HTMLButtonElement>(".new")!.onclick =
@@ -418,6 +375,7 @@ async function library() {
         try {
           await api("projects/" + item.id, "DELETE");
           localStorage.removeItem("draft:" + item.id);
+          localStorage.removeItem("import:" + item.id);
           await library();
         } catch (e) {
           fail(e);
@@ -440,6 +398,8 @@ async function openProject(id: string) {
     project = await api("projects/" + id);
     const draft = JSON.parse(localStorage.getItem("draft:" + id) || "null");
     drafts = draft?.drafts ?? {};
+    const imported = localStorage.getItem("import:" + id);
+    if (!draft && imported) settings = JSON.parse(imported);
     if (draft) {
       project.clips = draft.clips;
       settings = { voice: "Original", ...draft.settings };

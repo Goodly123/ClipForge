@@ -17,6 +17,56 @@ root.mkdir(exist_ok=True)
 pool = ThreadPoolExecutor(max_workers=1)
 lock = threading.RLock()
 jobs = {}
+queue_entries = {}
+pending = {}
+
+
+def enqueue(key, name, kind, folder, worker, *args):
+    # Register and submit under the same lock to keep displayed order FIFO.
+    with lock:
+        jobs[key] = {"status": "Queued"}
+        queue_entries[key] = dict(id=key, project=folder.name, name=name, kind=kind)
+        future = pool.submit(worker, folder, *args)
+        pending[key] = future
+
+        def finished(_):
+            with lock:
+                pending.pop(key, None)
+
+        future.add_done_callback(finished)
+
+
+@app.get("/api/queue")
+def queue():
+    with lock:
+        result = []
+        position = 0
+        for key, entry in queue_entries.items():
+            state = jobs[key]
+            item = {**entry, **{k: v for k, v in state.items() if k != "report"}}
+            if state.get("status") == "Queued":
+                position += 1
+                item["position"] = position
+            result.append(item)
+        return result
+
+
+@app.delete("/api/queue/{key}")
+def remove_job(key: uuid.UUID):
+    job = key.hex
+    with lock:
+        entry = queue_entries.get(job)
+        if not entry:
+            return {"ok": True}
+        state = jobs[job]
+        if not (state.get("done") or state.get("error")):
+            future = pending.get(job)
+            if entry["kind"] == "Export" or not future or not future.cancel():
+                raise HTTPException(409, "This job has already started.")
+            shutil.rmtree(root / entry["project"], ignore_errors=True)
+            jobs[job] = {"error": "Canceled"}
+        queue_entries.pop(job)
+        return {"ok": True}
 
 
 @app.middleware("http")
@@ -143,6 +193,9 @@ def analyze(folder, name, target, url=None):
         if url:
             update("Importing from YouTube")
             name = media.download_youtube(folder, url)
+            with lock:
+                if id in queue_entries:
+                    queue_entries[id]["name"] = name
         elif not path.exists():
             update("Creating sample narration")
             sample(folder)
@@ -218,8 +271,16 @@ def youtube(request: Youtube):
     id = uuid.uuid4().hex
     folder = root / id
     folder.mkdir()
-    jobs[id] = {"status": "Queued"}
-    pool.submit(analyze, folder, "YouTube video", int(request.target), url)
+    enqueue(
+        id,
+        "YouTube video",
+        "YouTube",
+        folder,
+        analyze,
+        "YouTube video",
+        int(request.target),
+        url,
+    )
     return {"id": id}
 
 
@@ -254,8 +315,15 @@ async def upload(
                     if f.tell() + len(block) > 4 * 1024**3:
                         raise HTTPException(413, "Maximum file size is 4 GB.")
                     f.write(block)
-        jobs[id] = {"status": "Queued"}
-        pool.submit(analyze, folder, name[:200], int(target))
+        enqueue(
+            id,
+            name[:200],
+            "Sample" if demo else "Import",
+            folder,
+            analyze,
+            name[:200],
+            int(target),
+        )
         return {"id": id}
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
@@ -316,6 +384,9 @@ def delete(id: uuid.UUID):
         folder = root / id.hex
         load(folder)
         shutil.rmtree(folder)
+        for key, item in list(queue_entries.items()):
+            if item["project"] == id.hex:
+                queue_entries.pop(key)
 
 
 def export(folder, key, edit):
@@ -402,8 +473,7 @@ def create_export(id: uuid.UUID, edit: Edit):
             raise HTTPException(409, "This project is already rendering.")
         active.add(id.hex)
         key = uuid.uuid4().hex
-        jobs[key] = {"status": "Queued"}
-        pool.submit(export, folder, key, edit)
+        enqueue(key, data["name"], "Export", folder, export, key, edit)
         return {"id": key}
 
 

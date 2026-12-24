@@ -1,0 +1,332 @@
+type Settings = { target: string; ratio: string; style: string; voice: string };
+type Job = {
+  id: string;
+  project: string;
+  name: string;
+  kind: string;
+  status?: string;
+  position?: number;
+  done?: boolean;
+  error?: string;
+};
+type Upload = { file?: File; url?: string; settings: Settings; job: Job };
+const el = (id: string) => document.getElementById(id)!;
+const fileInput = el("file") as HTMLInputElement;
+const done = (job: Job) => !!(job.done || job.error);
+const label = (e: unknown) =>
+  e instanceof Error ? e.message : "Please try again.";
+
+export function initQueue(
+  api: (path: string, method?: string, body?: BodyInit) => Promise<any>,
+  settings: () => Settings,
+  show: () => void,
+  open: (id: string) => void,
+) {
+  let remote: Job[] = [];
+  const uploads = new Map<string, Upload>();
+  let transferring = false,
+    serial = 0,
+    revision = 0,
+    last = "",
+    timer = 0,
+    autoOpen: Upload | undefined;
+  let offline = false;
+  function jobs() {
+    const list = [
+      ...remote,
+      ...Array.from(uploads.values())
+        .filter((u) => !u.job.project)
+        .map((u) => u.job),
+    ];
+    return [...list.filter((j) => !done(j)), ...list.filter(done).reverse()];
+  }
+  function render() {
+    const list = jobs();
+    const count = list.filter((j) => !done(j)).length;
+    const badge = el("queueCount");
+    badge.textContent = String(count);
+    badge.hidden = !count;
+    const key = JSON.stringify(list);
+    if (last === key) return;
+    last = key;
+    el("summaryQueue").textContent = list.length
+      ? [
+          count + " active or waiting",
+          list.filter((j) => j.done).length + " ready",
+          list.filter((j) => j.error).length + " failed",
+        ].join("  ·  ")
+      : "Your queue is empty";
+    el("clearJobs").hidden = !list.some(done);
+    const container = el("jobList");
+    const focus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.dataset.action
+        : undefined;
+    container.replaceChildren();
+    for (const j of list) {
+      const row = document.createElement("article");
+      row.className =
+        "job " +
+        (j.error
+          ? "failed"
+          : j.done
+            ? "ready"
+            : j.position || j.status === "Waiting to upload"
+              ? "waiting"
+              : "working");
+      const info = document.createElement("div"),
+        name = document.createElement("strong"),
+        status = document.createElement("small");
+      name.textContent = j.name;
+      name.title = j.name;
+      status.textContent =
+        j.kind +
+        " · " +
+        (j.error
+          ? "Failed · " + j.error
+          : j.done
+            ? "Ready"
+            : j.position
+              ? "Queued · #" + j.position
+              : j.status);
+      info.append(name, status);
+      row.append(info);
+      const action = (title: string, run: () => void) => {
+        const b = document.createElement("button");
+        b.textContent = title;
+        b.dataset.action = j.id + title;
+        b.onclick = run;
+        row.append(b);
+      };
+      if (j.done) {
+        if (j.kind === "Export") {
+          const a = document.createElement("a");
+          a.href = "/api/projects/" + j.project + "/export/" + j.id;
+          a.textContent = "Download";
+          row.append(a);
+        }
+        action("Open", () => {
+          autoOpen = undefined;
+          open(j.project);
+        });
+      }
+      const upload = uploads.get(j.id);
+      if (
+        j.error &&
+        upload &&
+        (!upload.file || upload.file.size <= 4 * 1024 ** 3)
+      ) {
+        action("Retry", async () => {
+          if (await remove(j)) add([upload], false);
+        });
+      }
+      if (j.error) action("Dismiss", () => remove(j));
+      if (
+        (j.position && j.kind !== "Export") ||
+        j.status === "Waiting to upload"
+      )
+        action("Cancel", () => remove(j));
+      container.append(row);
+    }
+    if (focus)
+      Array.from(container.querySelectorAll("button"))
+        .find((b) => b.dataset.action === focus)
+        ?.focus({ preventScroll: true });
+  }
+  async function remove(j: Job) {
+    try {
+      if (j.project) await api("queue/" + j.id, "DELETE");
+      revision++;
+      uploads.delete(j.id);
+      remote = remote.filter((x) => x.id !== j.id);
+      render();
+      return true;
+    } catch (e) {
+      el("queueNotice").textContent = label(e);
+      return false;
+    }
+  }
+  async function refresh() {
+    clearTimeout(timer);
+    const token = ++revision;
+    try {
+      const result: Job[] = await api("queue");
+      if (token !== revision) return;
+      remote = result;
+      if (offline) el("queueNotice").textContent = "";
+      offline = false;
+      for (const [id, u] of uploads) {
+        if (!u.job.project) continue;
+        const found = remote.find((j) => j.id === id);
+        if (!found || found.done) {
+          uploads.delete(id);
+          if (found && autoOpen === u && !el("queueView").hidden) open(id);
+          if (autoOpen === u) autoOpen = undefined;
+        }
+      }
+      render();
+    } catch {
+      offline = true;
+      el("queueNotice").textContent =
+        "Waiting for the local server. Reconnecting…";
+    } finally {
+      clearTimeout(timer);
+      timer = window.setTimeout(
+        refresh,
+        !el("queueView").hidden || remote.some((j) => !done(j)) || uploads.size
+          ? 1000
+          : 6000,
+      );
+    }
+  }
+  function transfer(u: Upload): Promise<{ id: string }> {
+    if (u.url)
+      return api(
+        "youtube",
+        "POST",
+        JSON.stringify({ url: u.url, target: u.settings.target }),
+      );
+    const path = "import?target=" + u.settings.target;
+    if (!u.file) return api(path + "&demo=true&name=Short+video+tips", "POST");
+    const file = u.file;
+    return new Promise((resolve, reject) => {
+      const req = new XMLHttpRequest();
+      req.open(
+        "POST",
+        "/api/" + path + "&name=" + encodeURIComponent(file.name),
+      );
+      req.setRequestHeader("X-ClipForge", "studio");
+      req.responseType = "json";
+      req.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          u.job.status =
+            "Uploading " + Math.floor((100 * e.loaded) / e.total) + "%";
+          render();
+        }
+      };
+      req.onerror = () =>
+        reject(new Error("Upload interrupted. Check the local server."));
+      req.onload = () =>
+        req.status === 200 && req.response?.id
+          ? resolve(req.response)
+          : reject(new Error(req.response?.detail || "Upload failed."));
+      req.send(file);
+    });
+  }
+  async function pump() {
+    if (transferring) return;
+    transferring = true;
+    try {
+      for (;;) {
+        const next = Array.from(uploads.values()).find(
+          (u) => u.job.status === "Waiting to upload" && !u.job.error,
+        );
+        if (!next) break;
+        const job = next.job;
+        job.status = next.file ? "Uploading 0%" : "Submitting";
+        render();
+        try {
+          if (next.file && next.file.size > 4 * 1024 ** 3)
+            throw new Error("Maximum file size is 4 GB.");
+          if (next.file?.size === 0) throw new Error("This file is empty.");
+          const { id } = await transfer(next);
+          uploads.delete(job.id);
+          job.id = id;
+          job.project = id;
+          job.status = "Queued";
+          uploads.set(id, next);
+          revision++;
+          remote = remote.filter((j) => j.id !== id);
+          remote.push(job);
+          try {
+            localStorage.setItem("import:" + id, JSON.stringify(next.settings));
+          } catch {}
+          void refresh();
+        } catch (e) {
+          job.error = label(e);
+        }
+        render();
+      }
+    } finally {
+      transferring = false;
+    }
+  }
+  function add(items: Omit<Upload, "job">[], single = true) {
+    if (!items.length) return;
+    autoOpen = undefined;
+    const canOpen =
+      single &&
+      items.length === 1 &&
+      !jobs().some((j) => !done(j)) &&
+      el("queueView").hidden;
+    for (const item of items) {
+      const id = "local-" + ++serial;
+      const upload = {
+        ...item,
+        job: {
+          id,
+          project: "",
+          name:
+            item.file?.name ||
+            (item.url ? "YouTube video" : "Short video tips"),
+          kind: item.file ? "Import" : item.url ? "YouTube" : "Sample",
+          status: "Waiting to upload",
+        },
+      };
+      uploads.set(id, upload);
+      if (canOpen) autoOpen = upload;
+    }
+    show();
+    render();
+    void pump();
+  }
+  function select(files?: FileList | null) {
+    if (files)
+      add(Array.from(files, (file) => ({ file, settings: { ...settings() } })));
+  }
+  el("queueTab").onclick = () => {
+    autoOpen = undefined;
+    show();
+    render();
+    void refresh();
+  };
+  el("clearJobs").onclick = async () => {
+    for (const job of jobs().filter(done)) await remove(job);
+    void refresh();
+  };
+  el("pick").onclick = el("addFiles").onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    select(fileInput.files);
+    fileInput.value = "";
+  };
+  el("sample").onclick = () => add([{ settings: { ...settings() } }]);
+  el("youtube").onsubmit = (e) => {
+    e.preventDefault();
+    const field = el("url") as HTMLInputElement;
+    const url = field.value.trim();
+    if (url) {
+      add([{ url, settings: { ...settings() } }]);
+      field.value = "";
+    }
+  };
+  for (const id of ["drop", "queueDrop"]) {
+    const target = el(id);
+    target.ondragover = (e) => {
+      e.preventDefault();
+      target.classList.add("over");
+    };
+    target.ondragleave = () => target.classList.remove("over");
+    target.ondrop = (e) => {
+      e.preventDefault();
+      target.classList.remove("over");
+      select(e.dataTransfer?.files);
+    };
+  }
+  window.addEventListener("beforeunload", (e) => {
+    if (transferring) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  });
+  void refresh();
+}

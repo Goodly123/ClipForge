@@ -13,6 +13,9 @@
         <button id="studio" class="tab active">
           <i data-lucide="clapperboard"></i>Studio
         </button>
+        <button class="tab" id="queueTab">
+          Queue <span id="queueCount" hidden></span>
+        </button>
         <button id="projects" class="tab">
           <i data-lucide="folder-open"></i>Projects
         </button>
@@ -46,6 +49,7 @@
           <div class="upload">
             <input
               type="file"
+              multiple
               accept=".mov,.mp4,.webm,.m4v,.avi,.mkv"
               hidden
               id="file"
@@ -80,10 +84,10 @@
             >
             <div id="drop">
               <button class="primary" id="pick">
-                <i data-lucide="upload"></i>Choose video
+                <i data-lucide="upload"></i>Choose videos
               </button>
               <div>
-                or drag and drop here<small>MP4, MOV, WebM · Up to 4 GB</small>
+                or drag and drop here<small>MP4, MOV, WebM · 4 GB each</small>
               </div>
             </div>
             <button id="sample">
@@ -95,6 +99,28 @@
           <h2><i data-lucide="sliders-horizontal"></i>Clip settings</h2>
           <div id="defaults" class="options"></div>
         </div>
+      </section>
+      <section id="queueView" hidden>
+        <div class="title">
+          <h2>Processing queue</h2>
+          <button class="primary" id="addFiles">
+            <i data-lucide="plus"></i>Add videos
+          </button>
+        </div>
+        <div id="queueDrop">
+          <strong>Drop more videos here</strong
+          ><span>Up to 4 GB each · Processed locally in order</span>
+        </div>
+        <div class="queueTools">
+          <span role="status" id="summaryQueue"></span
+          ><button id="clearJobs">Clear finished</button>
+        </div>
+        <p id="queueNotice" role="status"></p>
+        <div id="jobList"></div>
+        <p id="queueHint">
+          Keep this tab open until uploads finish. Processing continues while
+          the local server runs. Completed videos stay in Projects.
+        </p>
       </section>
       <section id="library" hidden>
         <div class="title">

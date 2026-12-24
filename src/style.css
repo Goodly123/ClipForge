@@ -1387,3 +1387,147 @@ output {
 #message .duo p {
   font-size: 12px;
 }
+#queueCount {
+  background: var(--accent);
+  color: #17100e;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 750;
+  min-width: 20px;
+  padding: 3px 6px;
+}
+#queueView {
+  padding: 36px 0 60px;
+  max-width: 920px;
+  margin: auto;
+}
+#queueDrop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  border: 1px dashed #484852;
+  padding: 26px 14px;
+  border-radius: 15px;
+  background: #16161b;
+  font-size: 15px;
+}
+#queueDrop.over {
+  background: #30221d;
+  border-color: var(--accent);
+}
+#queueDrop span,
+.queueTools,
+#queueHint,
+.job small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.queueTools,
+.job {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.queueTools {
+  justify-content: space-between;
+  margin: 22px 0 16px;
+}
+.queueTools button,
+#queueNotice {
+  color: #ffab89;
+  font-size: 13px;
+}
+#queueNotice:not(:empty),
+#queueHint {
+  margin: 18px 0;
+}
+.job {
+  padding: 18px;
+  border: 1px solid var(--line);
+  background: #17171c;
+  border-radius: 13px;
+  margin-bottom: 9px;
+}
+.job:before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  background: #666673;
+  border-radius: 100%;
+  flex: none;
+}
+.job.working:before {
+  background: var(--accent);
+  box-shadow: 0 0 0 4px #ff693721;
+}
+.job.ready:before {
+  background: #5fd598;
+}
+.job.failed:before {
+  background: #ff807a;
+}
+.job.failed small {
+  color: #ffada8;
+}
+.job div {
+  flex: 1;
+  min-width: 0;
+}
+.job strong,
+.job small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.job strong {
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.job button,
+.job a {
+  padding: 9px 12px;
+  background: #292930;
+  color: white;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.job button:hover,
+.job a:hover {
+  color: #ffaf95;
+}
+@media (max-width: 560px) {
+  nav {
+    gap: 10px;
+    padding: 0 3%;
+  }
+  #help,
+  nav .spacer {
+    display: none;
+  }
+  #brand {
+    font-size: 0;
+    gap: 0;
+    margin-right: auto;
+  }
+  .tab {
+    gap: 4px;
+  }
+  .job {
+    padding: 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .job div {
+    flex-basis: 83%;
+  }
+  .job button,
+  .job a {
+    margin-left: 15px;
+  }
+  #queueView .title .primary {
+    padding: 9px;
+    font-size: 12px;
+  }
+}
