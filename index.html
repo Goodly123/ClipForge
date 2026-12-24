@@ -170,6 +170,10 @@
               Press play to preview. Narration reads your captions and replaces
               all original sound.
             </p>
+            <label
+              >Caption height <output id="position"></output
+              ><input type="range" min="20" max="80" value="68" id="zone"
+            /></label>
             <details id="finish">
               <summary>Finishing controls</summary>
               <label
@@ -179,14 +183,6 @@
                   <option value="Follow">Follow subject</option>
                   <option value="Duo">Two speakers · stacked</option>
                   <option value="Wide">Fit full video · black bars</option>
-                </select></label
-              >
-              <label
-                >Caption height<select id="zone">
-                  <option value="68">Lower · 68%</option>
-                  <option value="60">Raised · 60%</option>
-                  <option value="46">Center · 46%</option>
-                  <option value="74">Low · 74%</option>
                 </select></label
               >
               <label
@@ -213,6 +209,7 @@
             >
             <div id="stage">
               <video playsinline preload="auto" id="video"></video>
+              <canvas id="art"></canvas>
               <div id="sub"></div>
             </div>
             <div class="transport">
@@ -234,6 +231,18 @@
                 <i data-lucide="plus"></i>Add
               </button>
             </div>
+            <details id="design">
+              <summary>
+                Caption studio <small id="countSummary"></small>
+              </summary>
+              <div id="looks"></div>
+              <p id="layoutNote"></p>
+              <div id="controls"></div>
+              <div class="duo">
+                <button id="saveLook">Save look</button
+                ><button id="useLook">Apply saved</button>
+              </div>
+            </details>
             <div id="lines"></div>
           </div>
         </div>
@@ -255,6 +264,32 @@
           placeholder="What happens on screen? Add details about the clip."
         ></textarea>
       </label>
+      <div class="duo">
+        <label
+          >Length<select id="length">
+            <option>Detailed</option>
+            <option>Long</option>
+            <option>Short</option>
+          </select></label
+        >
+        <label
+          >Tone<select id="tone">
+            <option>Conversational</option>
+            <option>Punchy</option>
+            <option>Educational</option>
+            <option>Reflective</option>
+          </select></label
+        >
+      </div>
+      <label
+        >Call to action (optional)<input
+          id="cta"
+          maxlength="150"
+          placeholder="What would you do next?"
+      /></label>
+      <label
+        ><input type="checkbox" id="hashtags" checked /> Add hashtags</label
+      >
       <button class="primary" id="generate">
         <i data-lucide="sparkles"></i>Generate all three
       </button>
@@ -268,6 +303,11 @@
         <label id="headlineRow"
           >YouTube title<input id="ytTitle" maxlength="100"
         /></label>
+        <details id="openers">
+          <summary>Try a different opening line</summary>
+          <div id="hooks"></div>
+          <button id="undoHook" hidden>Undo opening change</button>
+        </details>
         <label>Description<textarea id="copyText" rows="7"></textarea></label>
         <div class="title">
           <small id="charcount"></small

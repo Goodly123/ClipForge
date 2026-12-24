@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
-import engine, media, framing, descriptions
+import engine, media, framing, descriptions, typography
 from fastapi.responses import Response
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -39,7 +39,7 @@ class Line(BaseModel):
 
     start: float = Field(ge=0, le=7201)
     end: float = Field(gt=0, le=7201)
-    text: str = Field(max_length=80)
+    text: str = Field(max_length=300)
 
 
 class Edit(BaseModel):
@@ -63,7 +63,8 @@ class Edit(BaseModel):
         "Off",
     ]
     framing: Literal["Auto", "Manual", "Follow", "Wide", "Duo"] = "Auto"
-    zone: int = Field(default=68, ge=35, le=76)
+    zone: int = Field(default=68, ge=20, le=80)
+    design: typography.Design | None = None
     tighten: bool = True
     enhance: bool = True
     voice: media.Voice = "Original"
@@ -395,6 +396,17 @@ def create_export(id: uuid.UUID, edit: Edit):
         jobs[key] = {"status": "Queued"}
         pool.submit(export, folder, key, edit)
         return {"id": key}
+
+
+@app.post("/api/layout")
+def layout(edit: Edit):
+    if (
+        not edit.design
+        or edit.style in ("Off", "Meme")
+        or not 0.25 <= edit.end - edit.start <= 120
+    ):
+        raise HTTPException(400, "Check caption settings.")
+    return typography.plan(edit, *engine.SIZES[edit.ratio], edit.style)
 
 
 @app.post("/api/descriptions")

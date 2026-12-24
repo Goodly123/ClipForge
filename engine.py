@@ -155,7 +155,7 @@ def hardware_available():
 
 def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=None):
     from fractions import Fraction
-    import framing, finishing
+    import framing, finishing, typography
     from editorial import terms
 
     w, h = SIZES[edit.ratio]
@@ -168,6 +168,10 @@ def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=N
     style = clip.get("style", "Viral") if edit.style == "Auto" else edit.style
     graph, zone, report = framing.camera(analysis, edit, w, h, profile)
     report["sourceAspect"] = analysis["aspect"]
+    custom = getattr(edit, "design", None) and style not in ("Meme", "Off")
+    strip = typography.HEIGHT if custom else finishing.STRIP
+    if custom:
+        zone = edit.zone / 100
     rate = analysis["fps"]
     fps = float(Fraction(rate))
     cuts = finishing.pauses(source_lines or [], edit, profile, fps)
@@ -194,7 +198,9 @@ def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=N
         report["warnings"].append(
             "Low-confidence words. Verify spelling, names and numbers."
         )
-    if any(c.end - c.start < 0.12 or len(c.text) > 46 for c in edit.lines):
+    if any(
+        c.end - c.start < 0.12 or (not custom and len(c.text) > 46) for c in edit.lines
+    ):
         report["warnings"].append("Check short or crowded captions for readability.")
     if any(x.end > y.start + 0.04 for x, y in zip(edit.lines, edit.lines[1:])):
         report["warnings"].append("Overlapping captions require review.")
@@ -219,7 +225,7 @@ def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=N
             "pipe:0",
         ]
         filters.append(
-            f"[base][{2 if track else 1}:v]overlay=0:H*{zone}-{finishing.STRIP//2}[subbed]"
+            f"[base][{2 if track else 1}:v]overlay=0:H*{zone}-{strip//2}[subbed]"
         )
         video = "subbed"
     if cuts:
@@ -274,7 +280,12 @@ def render(path, out, edit, track=None, analysis=None, source_lines=None, clip=N
             topics = terms(clip.get("hook", "")) & terms(clip.get("takeaway", ""))
             with subprocess.Popen(command, stdin=subprocess.PIPE) as proc:
                 try:
-                    for data in finishing.captions(edit, w, h, style, topics):
+                    frames = (
+                        typography.frames(edit, w, h, style, 24)
+                        if custom
+                        else finishing.captions(edit, w, h, style, topics)
+                    )
+                    for data in frames:
                         proc.stdin.write(data)
                 except BrokenPipeError:
                     pass

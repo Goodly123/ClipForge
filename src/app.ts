@@ -1,3 +1,10 @@
+import {
+  initDesign,
+  loadDesign,
+  readDesign,
+  requestLayout,
+  draw,
+} from "./captions";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource/anton/index.css";
 import "./style.css";
@@ -101,6 +108,8 @@ type SocialCopy = {
 };
 type Draft = {
   brief: string;
+  beforeHook?: Partial<Record<"tiktok" | "instagram" | "youtube", string>>;
+  preferences?: ReturnType<typeof preferences>;
   copy?: SocialCopy;
   source?: string;
   edited?: boolean;
@@ -424,6 +433,7 @@ async function openProject(id: string) {
     lines =
       draft?.lines?.map((l: Line) => ({ ...byTime.get(l.start), ...l })) ??
       project.lines;
+    loadDesign(draft?.finish?.design);
     input("vertical").value = draft?.finish?.vertical ?? 25;
     input("meme").value = draft?.finish?.meme ?? "";
     input("zone").value = draft?.finish?.zone ?? 68;
@@ -467,6 +477,7 @@ async function openProject(id: string) {
 }
 function finishSettings() {
   return {
+    design: readDesign(),
     meme: input("meme").value,
     vertical: Number(input("vertical").value),
     zone: Number(input("zone").value),
@@ -475,7 +486,26 @@ function finishSettings() {
     tighten: input("tighten").checked,
   };
 }
-for (const id of ["zone", "framing", "enhance", "tighten"])
+const resolvedStyle = () =>
+  settings.style === "Auto"
+    ? project.clips[selected].style || "Viral"
+    : settings.style;
+initDesign(
+  () => {
+    refresh();
+    saveDraft();
+  },
+  resolvedStyle,
+  (style) => {
+    settings.style = style;
+    options("custom");
+  },
+);
+$("zone").oninput = () => {
+  refresh();
+  saveDraft();
+};
+for (const id of ["framing", "enhance", "tighten"])
   $(id).onchange = () => {
     if (id === "framing" && ratio() === "9:16") {
       settings.ratio = input("framing").value === "Wide" ? "fit" : "9:16";
@@ -587,7 +617,7 @@ function rows() {
   for (const c of displayed) {
     const row = document.createElement("div");
     row.innerHTML =
-      '<footer><button></button><button aria-label="Remove caption">×</button></footer><input maxlength="80" aria-label="Caption text">';
+      '<footer><button></button><button aria-label="Remove caption">×</button></footer><textarea rows="2" maxlength="300" aria-label="Caption text"></textarea>';
     const [seek, remove] = row.querySelectorAll("button");
     seek.textContent =
       timestamp(c.start) + (c.speaker ? " · Voice " + c.speaker : "");
@@ -614,7 +644,7 @@ function rows() {
       refresh();
       saveDraft();
     };
-    const field = row.querySelector("input")!;
+    const field = row.querySelector("textarea")!;
     field.value = c.text;
     field.onchange = saveDraft;
     field.oninput = () => {
@@ -646,7 +676,7 @@ $("add").onclick = () => {
   rows();
   refresh();
   saveDraft();
-  $("lines").children[visible().indexOf(c)]?.querySelector("input")?.focus();
+  $("lines").children[visible().indexOf(c)]?.querySelector("textarea")?.focus();
 };
 $("vertical").oninput = () => {
   refresh();
@@ -679,6 +709,12 @@ function refresh() {
     : input("focus").value +
       "% " +
       (meme ? input("vertical").value + "%" : "center");
+  $("position").textContent = input("zone").value + "%";
+  $("art").style.top = $("sub").style.top;
+  const style = resolvedStyle();
+  requestLayout(style, () =>
+    api("layout", "POST", JSON.stringify({ ...editData(), style })),
+  );
   sub();
 }
 let active: Line | undefined;
@@ -686,48 +722,11 @@ function sub() {
   const t = video.currentTime;
   const cue = lines.find((c) => c.start <= t && c.end > t);
   const caption = $("sub");
-  caption.textContent = settings.style === "Off" ? "" : cue?.text || "";
-  const preset =
-    settings.style === "Auto"
-      ? project.clips[selected].style || "Viral"
-      : settings.style;
-  if (preset === "Meme" && input("meme").value.trim())
-    caption.textContent = input("meme").value;
-  caption.classList.toggle(
-    "clean",
-    ["Premium", "Educational", "Cinematic"].includes(preset),
-  );
-  caption.style.color =
-    settings.style === "Gold"
-      ? "#ffdb3d"
-      : settings.style === "Mint"
-        ? "#66ffc2"
-        : "white";
-  if (
-    cue &&
-    ["Dynamic", "Educational", "Viral"].includes(preset) &&
-    cue.words?.map((w) => w.text).join(" ") === cue.text
-  ) {
-    caption.replaceChildren();
-    for (const word of cue.words) {
-      const s = document.createElement("span");
-      if (
-        t >= word.start &&
-        /[0-9]|profit|price|secret|mistake|cost|risk|lost|never/i.test(
-          word.text,
-        )
-      )
-        s.style.color = preset === "Dynamic" ? "#68ffbb" : "#ffdb3d";
-      s.textContent = word.text;
-      caption.append(s, " ");
-    }
-  }
-  const width = $("stage").clientWidth;
-  const size = Math.min(width * 0.092, $("stage").clientHeight * 0.075);
-  caption.style.fontSize = size + "px";
-  if (caption.scrollWidth > width * 0.88)
-    caption.style.fontSize = (size * width * 0.88) / caption.scrollWidth + "px";
-  if (preset === "Meme") {
+  draw(t);
+  caption.textContent = "";
+  if (settings.style === "Meme") {
+    caption.textContent = input("meme").value.trim() || cue?.text || "";
+    const width = $("stage").clientWidth;
     caption.style.fontSize = width * 0.0565 + "px";
     let px = width * 0.0565;
     while (px > 5 && caption.scrollHeight > px * 2.9) {
@@ -806,7 +805,7 @@ function editData() {
     ...finishSettings(),
     focus: input("focus").valueAsNumber,
     ratio: ratio(),
-    style: settings.style,
+    style: resolvedStyle(),
     voice: settings.voice,
     lines: visible(),
   };
@@ -908,6 +907,14 @@ const social = $("social") as HTMLDialogElement;
 let platform: keyof Pick<SocialCopy, "tiktok" | "instagram" | "youtube"> =
   "tiktok";
 const draftForClip = () => (drafts[selected] ??= { brief: "" });
+function preferences() {
+  return {
+    tone: input("tone").value,
+    length: input("length").value,
+    cta: input("cta").value,
+    hashtags: input("hashtags").checked,
+  };
+}
 function sourceText() {
   const words = visible()
     .map((c) => {
@@ -921,6 +928,7 @@ function sourceText() {
     .join(" ")
     .trim();
   return {
+    ...preferences(),
     transcript: words,
     headline: settings.style === "Meme" ? input("meme").value : "",
     context: input("brief").value.trim(),
@@ -936,10 +944,11 @@ function displayCopy() {
   const draft = draftForClip();
   const copy = draft.copy;
   $("drafts").hidden = !copy;
+  $("undoHook").hidden = !draft.beforeHook?.[platform];
   $("socialstatus").textContent = !copy
     ? ""
     : draft.source !== sourceKey()
-      ? "Clip or context changed. Regenerate to update your drafts."
+      ? "Clip or settings changed. Regenerate to update your drafts."
       : copy.method +
         " · Saved in this browser. Review details before sharing.";
   if (!copy) return;
@@ -956,6 +965,51 @@ function displayCopy() {
 $("describe").onclick = () => {
   video.pause();
   input("brief").value = draftForClip().brief;
+  const prefs = draftForClip().preferences;
+  input("tone").value = prefs?.tone ?? "Conversational";
+  input("length").value = prefs?.length ?? "Detailed";
+  input("hashtags").checked = prefs?.hashtags ?? true;
+  input("cta").value = prefs?.cta ?? "";
+  $("openers").removeAttribute("open");
+  $("hooks").replaceChildren();
+  const excerpts = sourceText()
+    .transcript.split(/(?<=[.!?])\s+/)
+    .filter((s) => s.length > 8 && s.length < 180);
+  const options = [
+    ...new Set(
+      [
+        excerpts.find((s) => s.endsWith("?")),
+        excerpts[0],
+        excerpts.find((s) => /\d/.test(s)),
+        excerpts.at(-1),
+        ...excerpts,
+      ].filter(Boolean),
+    ),
+  ].slice(0, 4);
+  $("openers").hidden = !options.length;
+  for (const excerpt of options) {
+    const b = document.createElement("button");
+    b.textContent = excerpt!;
+    b.onclick = () => {
+      const field = input("copyText");
+      const draft = draftForClip();
+      draft.beforeHook ??= {};
+      draft.beforeHook[platform] = field.value;
+      $("undoHook").hidden = false;
+      const first = field.value.split(/(?<=[.!?])\s+|\n/)[0];
+      field.setSelectionRange(0, first.length);
+      if (first !== excerpt) {
+        const rest = field.value.slice(first.length);
+        if (rest.includes(excerpt!))
+          field.value =
+            excerpt! + "\n\n" + first + rest.replace(excerpt!, "").trimEnd();
+        else field.setRangeText(excerpt!, 0, first.length, "end");
+      }
+      field.dispatchEvent(new Event("input"));
+      field.focus();
+    };
+    $("hooks").append(b);
+  }
   $("socialsource").textContent =
     "Clip " +
     (selected + 1) +
@@ -970,12 +1024,22 @@ $("describe").onclick = () => {
   displayCopy();
   social.showModal();
 };
-$("dismiss").onclick = () => social.close();
-$("brief").oninput = () => {
-  draftForClip().brief = input("brief").value;
+$("undoHook").onclick = () => {
+  const draft = draftForClip();
+  if (!draft.copy || !draft.beforeHook?.[platform]) return;
+  draft.copy[platform] = draft.beforeHook[platform]!;
+  delete draft.beforeHook[platform];
   displayCopy();
   saveDraft();
 };
+$("dismiss").onclick = () => social.close();
+for (const key of ["brief", "length", "tone", "hashtags", "cta"])
+  $(key).oninput = () => {
+    draftForClip().preferences = preferences();
+    draftForClip().brief = input("brief").value;
+    displayCopy();
+    saveDraft();
+  };
 $("generate").onclick = async () => {
   const draft = draftForClip();
   if (
@@ -1006,7 +1070,7 @@ $("generate").onclick = async () => {
         !confirm("Replace your edited descriptions with the new drafts?"))
     )
       return;
-    Object.assign(draft, { copy, source: key, edited: false });
+    Object.assign(draft, { copy, source: key, edited: false, beforeHook: {} });
     displayCopy();
     saveDraft();
   } catch (e) {

@@ -1085,3 +1085,127 @@ video {
     font-size: 11px;
   }
 }
+#art {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: auto;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+#lines textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  line-height: 1.45;
+  background: transparent;
+  border: none;
+  resize: vertical;
+  field-sizing: content;
+  min-height: 2em;
+}
+#design {
+  margin: 12px 0 16px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #212126;
+  font-size: 13px;
+}
+#design summary {
+  cursor: pointer;
+  color: #ffae92;
+  font-weight: 600;
+}
+#countSummary,
+output {
+  float: right;
+  color: #ffb092;
+  font-variant-numeric: tabular-nums;
+}
+#design label {
+  display: block;
+  margin: 10px 0;
+}
+#design input {
+  display: block;
+  margin-top: 6px;
+}
+#design select,
+#design input[type="text"],
+#design-keywords,
+#social select,
+#cta {
+  color: white;
+  background: #151519;
+  border: 1px solid #414149;
+  border-radius: 7px;
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px;
+  min-width: 0;
+  font: inherit;
+}
+.duo,
+.palette {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 8px;
+}
+.palette {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.palette input {
+  padding: 0;
+  border: none;
+  background: transparent;
+  height: 32px;
+  cursor: pointer;
+}
+#looks {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 14px 0 8px;
+}
+#design button {
+  background: #33333a;
+  border-radius: 6px;
+  padding: 7px;
+  font-size: 12px;
+}
+#design button:hover {
+  background: #4a3731;
+}
+#design button:disabled {
+  opacity: 0.45;
+}
+#layoutNote {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+#social select {
+  margin-bottom: 14px;
+}
+#social #hashtags {
+  display: inline-block;
+  width: auto;
+  margin-right: 6px;
+}
+#openers {
+  color: #ffae92;
+  font-size: 13px;
+  margin: 10px 0;
+  cursor: pointer;
+}
+#hooks button {
+  display: block;
+  text-align: left;
+  background: #27272e;
+  border-radius: 7px;
+  margin: 6px 0;
+  padding: 9px;
+  width: 100%;
+}

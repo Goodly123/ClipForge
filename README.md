@@ -36,11 +36,20 @@ If upgrading from an earlier clone, stop the previous server, run `npm run setup
 
 ## Keep the whole picture
 
-Choose **Aspect ratio → 9:16 · Fit full video** before importing or in the editor. The source keeps its proportions, centered inside a 1080 × 1920 canvas. Landscape recordings get black bars above and below. Portrait sources that already fill the canvas need no bars. The setting also works with fixed Meme text. Select **9:16 · Vertical** to switch back to automatic framing. To keep the bars empty, use **Finishing controls → Caption height → Center** or turn captions off.
+Choose **Aspect ratio → 9:16 · Fit full video** before importing or in the editor. The source keeps its proportions, centered inside a 1080 × 1920 canvas. Landscape recordings get black bars above and below. Portrait sources that already fill the canvas need no bars. The setting also works with fixed Meme text. Select **9:16 · Vertical** to switch back to automatic framing. To keep the bars empty, use **Caption height** at 50% or turn captions off.
+
+## Caption studio
+
+Open **Caption studio** above the transcript. Try **Burst** for short hits, **Story** for longer thoughts or **Karaoke** for word-by-word highlighting. **Reset** returns to the base caption style. **Save look** stores one reusable style in the browser, including caption height. Use **Apply saved** on another project.
+
+- Each transcript entry accepts 300 characters. The display groups timed words across entries, breaking on pauses, punctuation or speaker changes. Choose 1–20 words, 1–4 lines and a 1–10 second grouping window. The defaults are 10 words, 3 lines and 5 seconds. Long phrases may shrink to fit.
+- Adjust typeface, case, alignment, size, outline, text and accent colors, box color and opacity. Highlight the active word, enter keywords or let the app choose a keyword. Try pop, fade or still text.
+- Shift the overlay by up to one second in either direction. Positive timing delays the captions. Caption grouping and offset leave narration timing and cuts alone. Edited phrases distribute their words evenly over the original time span.
+- **Meme** uses its separate two-line layout and **No captions** hides the overlay. Switch to a timed style for Caption studio. Preview and export share line breaks. Check the rendered MP4 for exact font edges and framing.
 
 ## Draft social descriptions
 
-Choose a clip and click **Descriptions** beside Export MP4. Correct the subtitles first. Add optional context for things seen on screen, especially clips without speech. Click **Generate all three** for TikTok, Instagram and YouTube drafts, including a separate YouTube title. Edit or copy each one. Drafts are saved in this browser per project and clip. Regenerate after changing the cut or its text. Nothing is posted.
+Choose a clip and click **Descriptions** beside Export MP4. Correct the subtitles first. Add optional context for things seen on screen, especially clips without speech. Choose a length and tone, add an optional call to action and toggle hashtags. Click **Generate all three** for TikTok, Instagram and YouTube drafts, including a separate YouTube title. Try different opening lines drawn from the transcript, undo the last opening change, then edit or copy each one. Long mode uses more supporting detail when available. A short source may still produce a short post. Drafts are saved in this browser per project and clip. Regenerate after changing the cut or its text. Nothing is posted.
 
 The generator uses local Ollama with the installed `llama3.2:3b` model. When the default model files are installed but the service is stopped, ClipForge starts a temporary loopback-only Ollama process and closes it afterward. No download or API key is required. Without the model, it assembles drafts from clip excerpts and simple topical tags. Set `CLIPFORGE_DESCRIPTIONS=offline` to always use excerpts. Some unsupported numbers trigger a fallback, but drafts can still misstate facts. Review before posting.
 
@@ -52,7 +61,7 @@ Start with a new import to get word timing, selection scores and automatic profi
 2. Check **Why this cut?** for the original suggestion's category, hook, closing thought, strengths, concerns and eight component scores. Treat “Manual review” as an editable starting point. No score predicts views.
 3. Choose a **Cut variation** if available. The recommended cut and any shorter opening keep the original word order. Style alternatives change the presentation. Only the current version renders.
 4. Hover over **Verify** to see uncertain words and occasional alternate spellings. Double-check all names, numbers and quotes. Voice numbers estimate turns within this recording. They can change for the same person.
-5. Look under **Finishing controls** for automatic framing, a fixed crop, tracking, portrait split, full view, caption positioning, dialogue processing and pause shortening. Moving the horizontal slider selects manual framing. The source player shows an approximation. Watch the actual MP4 in the export dialog for final framing, cuts, typography and audio.
+5. Look under **Finishing controls** for automatic framing, a fixed crop, tracking, portrait split, full view, dialogue processing and pause shortening. Moving the horizontal slider selects manual framing. The source player shows an approximation. Watch the actual MP4 in the export dialog for final framing, cuts, typography and audio.
 6. Review any warnings before downloading. A finished render is saved to Projects. A hard decode or stream validation failure blocks that render.
 
 The build uses Swift command line tools for on-device Vision and Natural Language on macOS. Without native analysis the editor uses lexical scoring and stable full-view framing. The first native build may take longer. No new paid service or API key is required.
